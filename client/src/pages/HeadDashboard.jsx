@@ -6,6 +6,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { Modal } from '../components/Modal';
 import { VegBadge } from '../components/VegBadge';
 import { ReportsView } from '../components/ReportsView';
+import { RateTrendChart } from '../components/RateTrendChart';
 import {
   REASON_TRANSLATIONS,
   ITEM_NAME_TRANSLATIONS,
@@ -40,6 +41,8 @@ import {
   UtensilsCrossed,
   Building2,
   BarChart2,
+  TrendingUp,
+  Award,
 } from 'lucide-react';
 
 const CATEGORIES = [
@@ -107,6 +110,42 @@ export const HeadDashboard = () => {
   const [isStockModalOpen, setIsStockModalOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
 
+  // Rate History modal & supplier suggestions
+  const [isRateHistoryModalOpen, setIsRateHistoryModalOpen] = useState(false);
+  const [rateHistoryLoading, setRateHistoryLoading] = useState(false);
+  const [rateHistoryData, setRateHistoryData] = useState(null);
+  const [suppliersList, setSuppliersList] = useState([]);
+
+  const loadSuppliersList = async () => {
+    try {
+      const res = await api.getSuppliersList();
+      if (res.success && Array.isArray(res.suppliers)) {
+        setSuppliersList(res.suppliers);
+      }
+    } catch {
+      // Non-blocking autocomplete fetch
+    }
+  };
+
+  const openRateHistoryModal = async (item) => {
+    setSelectedItem(item);
+    setRateHistoryData(null);
+    setIsRateHistoryModalOpen(true);
+    setRateHistoryLoading(true);
+    try {
+      const res = await api.getItemRateHistory(item._id);
+      if (res.success) {
+        setRateHistoryData(res);
+      } else {
+        showNotification(res.message || 'Could not load rate history.', true);
+      }
+    } catch (err) {
+      showNotification(err.message || 'Error loading rate history.', true);
+    } finally {
+      setRateHistoryLoading(false);
+    }
+  };
+
   // Auto-alert popup for out of stock & low stock items on initial entry
   const [isStockAlertModalOpen, setIsStockAlertModalOpen] = useState(false);
   const [hasShownStockAlert, setHasShownStockAlert] = useState(false);
@@ -120,6 +159,7 @@ export const HeadDashboard = () => {
     unit: 'kg',
     totalCost: '',
     unitPrice: '',
+    supplier: '',
     minThreshold: '5',
     notes: '',
   });
@@ -131,6 +171,7 @@ export const HeadDashboard = () => {
     unit: 'kg',
     totalCost: '',
     unitPrice: '',
+    supplier: '',
     minThreshold: '5',
     notes: '',
   });
@@ -217,8 +258,60 @@ export const HeadDashboard = () => {
     movementType: 'received',
     quantity: '',
     exactResultingQuantity: '',
+    unitPrice: '',
+    totalCost: '',
+    supplier: '',
     reason: '',
   });
+
+  const handleStockQtyChange = (val) => {
+    const qty = parseFloat(val);
+    const cost = parseFloat(stockForm.totalCost);
+    const unitP = parseFloat(stockForm.unitPrice);
+    let newUnitPrice = stockForm.unitPrice;
+    let newTotalCost = stockForm.totalCost;
+    if (!isNaN(qty) && qty > 0) {
+      if (!isNaN(cost) && cost > 0 && (!unitP || unitP === 0)) {
+        newUnitPrice = (cost / qty).toFixed(2);
+      } else if (!isNaN(unitP) && unitP > 0) {
+        newTotalCost = (qty * unitP).toFixed(2);
+      }
+    }
+    setStockForm((prev) => ({
+      ...prev,
+      quantity: val,
+      unitPrice: newUnitPrice,
+      totalCost: newTotalCost,
+    }));
+  };
+
+  const handleStockTotalCostChange = (val) => {
+    const cost = parseFloat(val);
+    const qty = parseFloat(stockForm.quantity);
+    let newUnitPrice = stockForm.unitPrice;
+    if (!isNaN(cost) && cost >= 0 && !isNaN(qty) && qty > 0) {
+      newUnitPrice = (cost / qty).toFixed(2);
+    }
+    setStockForm((prev) => ({
+      ...prev,
+      totalCost: val,
+      unitPrice: newUnitPrice,
+    }));
+  };
+
+  const handleStockUnitPriceChange = (val) => {
+    const unitP = parseFloat(val);
+    const qty = parseFloat(stockForm.quantity);
+    let newTotalCost = stockForm.totalCost;
+    if (!isNaN(unitP) && unitP >= 0 && !isNaN(qty) && qty > 0) {
+      newTotalCost = (qty * unitP).toFixed(2);
+    }
+    setStockForm((prev) => ({
+      ...prev,
+      unitPrice: val,
+      totalCost: newTotalCost,
+    }));
+  };
 
   // Load Inventory & Summary
   const loadInventory = async () => {
@@ -301,6 +394,7 @@ export const HeadDashboard = () => {
         initialQuantity: Number(itemForm.initialQuantity) || 0,
         unitPrice: Number(itemForm.unitPrice) || 0,
         totalCost: Number(itemForm.totalCost) || 0,
+        supplier: (itemForm.supplier || '').trim(),
         notes: itemForm.notes,
       };
 
@@ -316,10 +410,12 @@ export const HeadDashboard = () => {
           unit: 'kg',
           totalCost: '',
           unitPrice: '',
+          supplier: '',
           minThreshold: '5',
           notes: '',
         });
         loadInventory();
+        loadSuppliersList();
       }
     } catch (err) {
       showNotification(err.message, true);
@@ -372,6 +468,18 @@ export const HeadDashboard = () => {
         payload.quantity = Number(stockForm.quantity);
       }
 
+      if (stockForm.movementType === 'received') {
+        if (stockForm.unitPrice !== '' && Number(stockForm.unitPrice) > 0) {
+          payload.unitPrice = Number(stockForm.unitPrice);
+        }
+        if (stockForm.totalCost !== '' && Number(stockForm.totalCost) > 0) {
+          payload.totalCost = Number(stockForm.totalCost);
+        }
+        if (stockForm.supplier && stockForm.supplier.trim()) {
+          payload.supplier = stockForm.supplier.trim();
+        }
+      }
+
       const res = await api.updateStock(selectedItem._id, payload);
       if (res.success) {
         showNotification(
@@ -383,9 +491,13 @@ export const HeadDashboard = () => {
           movementType: 'received',
           quantity: '',
           exactResultingQuantity: '',
+          unitPrice: '',
+          totalCost: '',
+          supplier: '',
           reason: '',
         });
         loadInventory();
+        loadSuppliersList();
       }
     } catch (err) {
       showNotification(err.message, true);
@@ -462,6 +574,7 @@ export const HeadDashboard = () => {
   const [isWastageModalOpen, setIsWastageModalOpen] = useState(false);
   const [wastageDishTarget, setWastageDishTarget] = useState(null); // { dish, itemIndex, menuId, date }
   const [wastageForm, setWastageForm] = useState({
+    branchId: 'main_canteen',
     quantity: '',
     unit: 'kg',
     reason: '',
@@ -481,12 +594,39 @@ export const HeadDashboard = () => {
       menuId: menuId || editingMenu?._id || null,
       date: date || editingMenu?.date || null,
     });
+    const firstEntry = Array.isArray(dish.wastage?.branchEntries) && dish.wastage.branchEntries[0];
     setWastageForm({
-      quantity: dish.wastage?.quantity !== undefined && dish.wastage?.quantity !== 0 ? String(dish.wastage.quantity) : '',
-      unit: dish.wastage?.unit || 'kg',
-      reason: dish.wastage?.reason || '',
+      branchId: firstEntry?.branchId || 'main_canteen',
+      quantity: firstEntry
+        ? String(firstEntry.quantity)
+        : (dish.wastage?.quantity !== undefined && dish.wastage?.quantity !== 0 ? String(dish.wastage.quantity) : ''),
+      unit: firstEntry?.unit || dish.wastage?.unit || 'kg',
+      reason: firstEntry?.reason || dish.wastage?.reason || '',
     });
     setIsWastageModalOpen(true);
+  };
+
+  const handleRemoveWastageBranchEntry = async (branchId) => {
+    if (!wastageDishTarget?.menuId || !wastageDishTarget?.dish?._id) return;
+    try {
+      const res = await api.recordDishWastage(
+        wastageDishTarget.menuId,
+        wastageDishTarget.dish._id,
+        { removeBranchId: branchId }
+      );
+      if (res.success && res.item) {
+        setWastageDishTarget((prev) => ({ ...prev, dish: res.item }));
+        await loadAllMenus();
+        if (selectedMenuForWastage && selectedMenuForWastage._id === wastageDishTarget.menuId) {
+          setSelectedMenuForWastage((prev) =>
+            prev ? { ...prev, items: prev.items.map((it) => (it._id === res.item._id ? res.item : it)) } : null
+          );
+        }
+        showNotification('Removed branch wastage entry.');
+      }
+    } catch (err) {
+      showNotification(err.message || 'Failed to remove branch entry.', true);
+    }
   };
 
   const handleSaveWastage = async (e) => {
@@ -495,6 +635,7 @@ export const HeadDashboard = () => {
 
     const qty = Math.max(0, parseFloat(wastageForm.quantity) || 0);
     const updatedWastage = {
+      branchId: wastageForm.branchId || 'main_canteen',
       quantity: qty,
       unit: wastageForm.unit,
       reason: (wastageForm.reason || '').trim(),
@@ -510,6 +651,7 @@ export const HeadDashboard = () => {
           updatedWastage
         );
         if (res.success) {
+          const savedWastage = res.item?.wastage || updatedWastage;
           showNotification(t('messages.wastageSaved', 'Food wastage record updated successfully!'));
           await loadAllMenus();
           // Update selectedMenuForWastage if overview is open
@@ -519,7 +661,7 @@ export const HeadDashboard = () => {
               return {
                 ...prev,
                 items: prev.items.map((it) =>
-                  it._id === wastageDishTarget.dish._id ? { ...it, wastage: updatedWastage } : it
+                  it._id === wastageDishTarget.dish._id ? { ...it, wastage: savedWastage } : it
                 ),
               };
             });
@@ -531,7 +673,7 @@ export const HeadDashboard = () => {
               if (clone[wastageDishTarget.itemIndex]) {
                 clone[wastageDishTarget.itemIndex] = {
                   ...clone[wastageDishTarget.itemIndex],
-                  wastage: updatedWastage,
+                  wastage: savedWastage,
                 };
               }
               return clone;
@@ -1210,6 +1352,86 @@ export const HeadDashboard = () => {
   const [isExecutingDailyBranchDeduct, setIsExecutingDailyBranchDeduct] = useState(false);
   const [eventFilterStatus, setEventFilterStatus] = useState('all');
 
+  // Manual Actual Diners Logging Modal (does NOT deduct stock)
+  const [isLogDinersModalOpen, setIsLogDinersModalOpen] = useState(false);
+  const [isSavingDiners, setIsSavingDiners] = useState(false);
+  const [logDinersForm, setLogDinersForm] = useState({
+    branchId: 'head_office',
+    date: new Date().toISOString().split('T')[0],
+    breakfastCount: '',
+    lunchCount: '',
+    snacksCount: '',
+    dinnerCount: '',
+  });
+
+  const getLoggedCountsForBranchDate = (branchId, dateStr) => {
+    const ord = (branchOrdersData.recurringOrders || []).find((o) => o.branchId === branchId);
+    const history = (ord?.dailyRecurring?.deductionsHistory || []).filter((h) => h.date === dateStr);
+    const result = { breakfastCount: '', lunchCount: '', snacksCount: '', dinnerCount: '' };
+    history.forEach((h) => {
+      const s = (h.mealSession || '').toLowerCase();
+      if (s === 'breakfast') result.breakfastCount = String(h.peopleCount || 0);
+      else if (s === 'lunch') result.lunchCount = String(h.peopleCount || 0);
+      else if (s.includes('snack')) result.snacksCount = String(h.peopleCount || 0);
+      else if (s === 'dinner') result.dinnerCount = String(h.peopleCount || 0);
+    });
+    return result;
+  };
+
+  const openLogDinersModal = (order = null) => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    const bId = order?.branchId || branchOrdersData.recurringOrders?.[0]?.branchId || 'head_office';
+    const existing = getLoggedCountsForBranchDate(bId, todayStr);
+    const hasExisting = existing.breakfastCount !== '' || existing.lunchCount !== '' || existing.snacksCount !== '' || existing.dinnerCount !== '';
+    const dr = order?.dailyRecurring || (branchOrdersData.recurringOrders || []).find((o) => o.branchId === bId)?.dailyRecurring || {};
+
+    setLogDinersForm({
+      branchId: bId,
+      date: todayStr,
+      breakfastCount: hasExisting ? existing.breakfastCount : String(dr.breakfastCount || 0),
+      lunchCount: hasExisting ? existing.lunchCount : String(dr.lunchCount || 0),
+      snacksCount: hasExisting ? existing.snacksCount : String(dr.snacksCount || 0),
+      dinnerCount: hasExisting ? existing.dinnerCount : String(dr.dinnerCount || 0),
+    });
+    setIsLogDinersModalOpen(true);
+  };
+
+  const prefillStandingCountsForBranch = (bId) => {
+    const ord = (branchOrdersData.recurringOrders || []).find((o) => o.branchId === bId);
+    const dr = ord?.dailyRecurring || {};
+    setLogDinersForm((prev) => ({
+      ...prev,
+      breakfastCount: String(dr.breakfastCount || 0),
+      lunchCount: String(dr.lunchCount || 0),
+      snacksCount: String(dr.snacksCount || 0),
+      dinnerCount: String(dr.dinnerCount || 0),
+    }));
+  };
+
+  const handleSaveActualDiners = async (e) => {
+    e.preventDefault();
+    setIsSavingDiners(true);
+    try {
+      const res = await api.logBranchActualDiners({
+        branchId: logDinersForm.branchId,
+        date: logDinersForm.date,
+        breakfastCount: Number(logDinersForm.breakfastCount) || 0,
+        lunchCount: Number(logDinersForm.lunchCount) || 0,
+        snacksCount: Number(logDinersForm.snacksCount) || 0,
+        dinnerCount: Number(logDinersForm.dinnerCount) || 0,
+      });
+      if (res.success) {
+        showNotification(res.message || 'Actual diners logged successfully!');
+        setIsLogDinersModalOpen(false);
+        loadBranchOrders();
+      }
+    } catch (err) {
+      showNotification(err.message || 'Failed to log diners.', true);
+    } finally {
+      setIsSavingDiners(false);
+    }
+  };
+
   const loadBranchOrders = async () => {
     setBranchOrdersLoading(true);
     try {
@@ -1738,13 +1960,27 @@ export const HeadDashboard = () => {
                                   movementType: 'received',
                                   quantity: '',
                                   exactResultingQuantity: '',
+                                  unitPrice: item.unitPrice ? String(item.unitPrice) : '',
+                                  totalCost: '',
+                                  supplier: '',
                                   reason: '',
                                 });
+                                loadSuppliersList();
                                 setIsStockModalOpen(true);
                               }}
                               title="Update stock (Add, consume, discard, or correct)"
                             >
                               {t('head.updateStock', 'Update Stock')}
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '0.3rem 0.5rem', color: '#16a34a' }}
+                              onClick={() => openRateHistoryModal(item)}
+                              title={currentLang === 'kn' ? 'ದರ ಇತಿಹಾಸ ನೋಡಿ' : 'View Rate History & Trend'}
+                            >
+                              <TrendingUp size={13} />
                             </button>
 
                             <button
@@ -1910,7 +2146,14 @@ export const HeadDashboard = () => {
                           </span>
                         </td>
                         <td style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', maxWidth: '240px', wordBreak: 'break-word' }}>
-                          {getLocalizedText(m.reason, currentLang === 'kn', REASON_TRANSLATIONS)}
+                          <div>{getLocalizedText(m.reason, currentLang === 'kn', REASON_TRANSLATIONS)}</div>
+                          {m.movementType === 'received' && (m.unitPrice > 0 || m.supplier) && (
+                            <div style={{ fontSize: '0.73rem', color: 'var(--status-instock)', marginTop: '2px', fontWeight: '600' }}>
+                              {m.unitPrice > 0 && `₹${Number(m.unitPrice).toFixed(2)}/${m.unit}`}
+                              {m.totalCost > 0 && ` (₹${Number(m.totalCost).toFixed(2)})`}
+                              {m.supplier && ` • ${m.supplier}`}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -2213,16 +2456,27 @@ export const HeadDashboard = () => {
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={loadBranchOrders}
-                disabled={branchOrdersLoading}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <RefreshCw size={14} className={branchOrdersLoading ? 'spin' : ''} />
-                <span>Refresh Orders</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => openLogDinersModal()}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Users size={14} />
+                  <span>{currentLang === 'kn' ? '+ ವಾಸ್ತವ ಊಟ ದಾಖಲಿಸಿ' : '+ Log Actual Diners'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={loadBranchOrders}
+                  disabled={branchOrdersLoading}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <RefreshCw size={14} className={branchOrdersLoading ? 'spin' : ''} />
+                  <span>{currentLang === 'kn' ? 'ನವೀಕರಿಸಿ' : 'Refresh Orders'}</span>
+                </button>
+              </div>
             </div>
 
             {/* Consolidated Today's Requirements KPI Cards */}
@@ -2373,7 +2627,8 @@ export const HeadDashboard = () => {
                       <th>{currentLang === 'kn' ? 'ಸಂಜೆ ತಿಂಡಿ' : 'Snacks'}</th>
                       <th>{currentLang === 'kn' ? 'ರಾತ್ರಿ ಊಟ' : 'Dinner'}</th>
                       <th>{currentLang === 'kn' ? 'ವಿಶೇಷ ವಿತರಣಾ ಟಿಪ್ಪಣಿ' : 'Special Delivery Notes'}</th>
-                      <th>{currentLang === 'kn' ? 'ಇಂದಿನ ಕಡಿತಗಳು' : "Today's Deductions"}</th>
+                      <th>{currentLang === 'kn' ? 'ಇಂದಿನ ದಾಖಲಿತ ಊಟಗಳು' : "Today's Logged Meals"}</th>
+                      <th style={{ textAlign: 'center' }}>{currentLang === 'kn' ? 'ಕ್ರಿಯೆ' : 'Action'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2430,8 +2685,20 @@ export const HeadDashboard = () => {
                                 ))}
                               </div>
                             ) : (
-                              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Pending</span>
+                              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                                {currentLang === 'kn' ? 'ದಾಖಲಾಗಿಲ್ಲ' : 'Not logged'}
+                              </span>
                             )}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '4px 10px', fontSize: '0.74rem', whiteSpace: 'nowrap' }}
+                              onClick={() => openLogDinersModal(order)}
+                            >
+                              {currentLang === 'kn' ? 'ದಾಖಲಿಸಿ' : 'Log Diners'}
+                            </button>
                           </td>
                         </tr>
                       );
@@ -2691,7 +2958,7 @@ export const HeadDashboard = () => {
                           </span>
                         </td>
                         <td>
-                          <span style={{ fontWeight: '600' }}>{m.items?.length || 0}</span> {t('home.pureVegGuarantee', 'Vegetarian Items')}
+                          <span style={{ fontWeight: '600' }}>{m.items?.length || 0}</span> {currentLang === 'kn' ? 'ಸಸ್ಯಾಹಾರಿ ಖಾದ್ಯಗಳು' : 'Vegetarian Dishes'}
                         </td>
                         <td style={{ fontSize: '0.8rem', color: '#64748b' }}>
                           {m.publishedAt
@@ -3331,6 +3598,20 @@ export const HeadDashboard = () => {
                 💡 {currentLang === 'kn' ? 'ಸ್ವಯಂ ಲೆಕ್ಕಾಚಾರ:' : 'Auto-calculated:'} ₹{Number(itemForm.totalCost).toFixed(2)} ÷ {itemForm.initialQuantity} {t(`units.${itemForm.unit}`, itemForm.unit)} = <strong>₹{Number(itemForm.unitPrice || 0).toFixed(2)} / {t(`units.${itemForm.unit}`, itemForm.unit)}</strong>
               </div>
             )}
+
+            <div className="form-group" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
+              <label className="form-label" style={{ fontSize: '0.8rem' }}>
+                {currentLang === 'kn' ? 'ಪೂರೈಕೆದಾರ / ವ್ಯಾಪಾರಿ ಹೆಸರು (ಐಚ್ಛಿಕ)' : 'Supplier / Vendor Name (Optional)'}
+              </label>
+              <input
+                type="text"
+                list="rp-suppliers-datalist"
+                className="form-input"
+                placeholder={currentLang === 'kn' ? 'ಉದಾ. ಮೆಟ್ರೋ ಹೋಲ್‌ಸೇಲ್ / ಸ್ಥಳೀಯ ಮಾರುಕಟ್ಟೆ' : 'e.g. Metro Wholesale / KR Market Vendor'}
+                value={itemForm.supplier || ''}
+                onChange={(e) => setItemForm({ ...itemForm, supplier: e.target.value })}
+              />
+            </div>
           </div>
 
           <div className="form-group">
@@ -3605,9 +3886,83 @@ export const HeadDashboard = () => {
                 className="form-input"
                 placeholder="e.g. 5"
                 value={stockForm.quantity}
-                onChange={(e) => setStockForm({ ...stockForm, quantity: e.target.value })}
+                onChange={(e) => handleStockQtyChange(e.target.value)}
                 required
               />
+            </div>
+          )}
+
+          {stockForm.movementType === 'received' && (
+            <div
+              style={{
+                background: 'var(--bg-subtle)',
+                border: '1px solid var(--border-color)',
+                borderRadius: '10px',
+                padding: '0.9rem 1rem',
+                marginBottom: '1rem',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '4px' }}>
+                <strong style={{ fontSize: '0.84rem', color: 'var(--text-main)' }}>
+                  💰 {currentLang === 'kn' ? 'ಖರೀದಿ ದರ ಮತ್ತು ಪೂರೈಕೆದಾರ ವಿವರಗಳು' : 'Purchase Rate & Supplier Details'}
+                </strong>
+                {Number(stockForm.quantity) > 0 && Number(stockForm.unitPrice) > 0 && (
+                  <span style={{ fontSize: '0.76rem', color: 'var(--status-instock)', fontWeight: '700' }}>
+                    {stockForm.quantity} {t(`units.${selectedItem?.unit}`, selectedItem?.unit)} @ ₹{Number(stockForm.unitPrice).toFixed(2)}
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" style={{ fontSize: '0.78rem' }}>
+                    {currentLang === 'kn' ? 'ಒಟ್ಟು ಖರೀದಿ ವೆಚ್ಚ (₹)' : 'Total Bill Cost (₹)'}
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="form-input"
+                    placeholder="e.g. 2600"
+                    value={stockForm.totalCost}
+                    onChange={(e) => handleStockTotalCostChange(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" style={{ fontSize: '0.78rem' }}>
+                    {currentLang === 'kn' ? 'ಪ್ರತಿ ಘಟಕದ ದರ' : 'Rate per Unit'} (₹ / {t(`units.${selectedItem?.unit}`, selectedItem?.unit)})
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="form-input"
+                    placeholder="Auto or enter rate"
+                    value={stockForm.unitPrice}
+                    onChange={(e) => handleStockUnitPriceChange(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '0.7rem', marginBottom: 0 }}>
+                <label className="form-label" style={{ fontSize: '0.78rem' }}>
+                  {currentLang === 'kn' ? 'ಪೂರೈಕೆದಾರ / ವ್ಯಾಪಾರಿ ಹೆಸರು (ಐಚ್ಛಿಕ)' : 'Supplier / Vendor Name (Optional)'}
+                </label>
+                <input
+                  type="text"
+                  list="rp-suppliers-datalist"
+                  className="form-input"
+                  placeholder={currentLang === 'kn' ? 'ಉದಾ. ಶ್ರೀ ಲಕ್ಷ್ಮಿ ಟ್ರೇಡರ್ಸ್' : 'e.g. Sri Lakshmi Traders / Local Market'}
+                  value={stockForm.supplier}
+                  onChange={(e) => setStockForm({ ...stockForm, supplier: e.target.value })}
+                />
+              </div>
+              <div style={{ marginTop: '0.45rem', fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                {currentLang === 'kn'
+                  ? 'ಪ್ರತಿ ಬಾರಿಯ ಖರೀದಿ ದರವನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ಉಳಿಸಲಾಗುತ್ತದೆ (ಹಳೆಯ ದರಗಳು ಅಳಿಸಲ್ಪಡುವುದಿಲ್ಲ).'
+                  : 'Saves this batch rate in history without overwriting previous purchase rates.'}
+              </div>
             </div>
           )}
 
@@ -3632,6 +3987,202 @@ export const HeadDashboard = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Shared supplier autocomplete list */}
+      <datalist id="rp-suppliers-datalist">
+        {suppliersList.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
+
+      {/* =========================================================================
+          MODAL: PRODUCT RATE HISTORY & TREND
+          ========================================================================= */}
+      <Modal
+        isOpen={isRateHistoryModalOpen}
+        onClose={() => setIsRateHistoryModalOpen(false)}
+        title={`📈 ${currentLang === 'kn' ? 'ದರ ಇತಿಹಾಸ' : 'Rate History'} — ${selectedItem?.name || ''}`}
+      >
+        {rateHistoryLoading ? (
+          <div style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-secondary)' }}>
+            <RefreshCw size={22} className="spin" style={{ marginBottom: '0.5rem' }} />
+            <div>{currentLang === 'kn' ? 'ಲೋಡ್ ಆಗುತ್ತಿದೆ...' : 'Loading purchase rate history...'}</div>
+          </div>
+        ) : rateHistoryData ? (
+          <div>
+            {/* Rate Summary Pills */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))',
+                gap: '0.6rem',
+                marginBottom: '1rem',
+              }}
+            >
+              <div style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.6rem 0.75rem' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase' }}>
+                  {currentLang === 'kn' ? 'ಇತ್ತೀಚಿನ ದರ' : 'Latest Rate'}
+                </div>
+                <div style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                  ₹{Number(rateHistoryData.stats?.latestRate || 0).toFixed(2)}
+                </div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>per {rateHistoryData.item?.unit}</div>
+              </div>
+
+              <div style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.6rem 0.75rem' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase' }}>
+                  {currentLang === 'kn' ? 'ಸರಾಸರಿ (Avg)' : 'Weighted Avg'}
+                </div>
+                <div style={{ fontSize: '1.05rem', fontWeight: '800', color: '#f59e0b' }}>
+                  ₹{Number(rateHistoryData.stats?.avgRate || 0).toFixed(2)}
+                </div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                  ₹{Number(rateHistoryData.stats?.minRate || 0).toFixed(0)}–₹{Number(rateHistoryData.stats?.maxRate || 0).toFixed(0)}
+                </div>
+              </div>
+
+              <div style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.6rem 0.75rem' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase' }}>
+                  {currentLang === 'kn' ? 'ಬದಲಾವಣೆ %' : 'Rate Change'}
+                </div>
+                <div
+                  style={{
+                    fontSize: '1.05rem',
+                    fontWeight: '800',
+                    color:
+                      rateHistoryData.stats?.rateChangePercent > 0
+                        ? '#ef4444'
+                        : rateHistoryData.stats?.rateChangePercent < 0
+                        ? '#16a34a'
+                        : 'var(--text-main)',
+                  }}
+                >
+                  {rateHistoryData.stats?.rateChangePercent !== null && rateHistoryData.stats?.rateChangePercent !== undefined
+                    ? `${rateHistoryData.stats.rateChangePercent > 0 ? '+' : ''}${rateHistoryData.stats.rateChangePercent}%`
+                    : '—'}
+                </div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                  {rateHistoryData.stats?.previousRate !== null && rateHistoryData.stats?.previousRate !== undefined
+                    ? `prev ₹${Number(rateHistoryData.stats.previousRate).toFixed(2)}`
+                    : 'vs previous'}
+                </div>
+              </div>
+
+              <div style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.6rem 0.75rem' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: '700', textTransform: 'uppercase' }}>
+                  {currentLang === 'kn' ? 'ಒಟ್ಟು ವೆಚ್ಚ' : 'Total Spend'}
+                </div>
+                <div style={{ fontSize: '1.05rem', fontWeight: '800', color: 'var(--status-instock)' }}>
+                  ₹{Number(rateHistoryData.stats?.totalSpend || 0).toLocaleString('en-IN')}
+                </div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                  {rateHistoryData.stats?.totalQtyPurchased || 0} {rateHistoryData.item?.unit}
+                </div>
+              </div>
+            </div>
+
+            {/* Trend Chart */}
+            <div style={{ marginBottom: '1rem' }}>
+              <RateTrendChart
+                history={rateHistoryData.history || []}
+                unit={rateHistoryData.item?.unit || 'kg'}
+                avgRate={rateHistoryData.stats?.avgRate || 0}
+                currentLang={currentLang}
+                height={190}
+              />
+            </div>
+
+            {/* Supplier Comparison */}
+            {(rateHistoryData.suppliers || []).length > 0 && (
+              <div style={{ marginBottom: '1rem' }}>
+                <div style={{ fontSize: '0.78rem', fontWeight: '700', color: 'var(--text-main)', marginBottom: '0.4rem' }}>
+                  {currentLang === 'kn' ? 'ಪೂರೈಕೆದಾರರ ಹೋಲಿಕೆ:' : 'Supplier Comparison:'}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {rateHistoryData.suppliers.map((sup, i) => {
+                    const namedSuppliers = rateHistoryData.suppliers.filter((s) => s.supplier !== 'Unspecified' && s.avgRate > 0);
+                    const isBest = sup.supplier !== 'Unspecified' && namedSuppliers.length > 1 && namedSuppliers[0].supplier === sup.supplier;
+                    return (
+                      <div
+                        key={sup.supplier + i}
+                        style={{
+                          padding: '0.45rem 0.7rem',
+                          borderRadius: '8px',
+                          background: 'var(--bg-subtle)',
+                          border: isBest ? '1.5px solid #16a34a' : '1px solid var(--border-color)',
+                          fontSize: '0.75rem',
+                        }}
+                      >
+                        <strong style={{ color: 'var(--text-main)' }}>{sup.supplier}</strong>
+                        {isBest && (
+                          <span style={{ color: '#16a34a', fontWeight: '700', marginLeft: '5px', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                            <Award size={11} /> Best
+                          </span>
+                        )}
+                        <div style={{ color: 'var(--text-secondary)' }}>
+                          Avg ₹{sup.avgRate.toFixed(2)} • {sup.purchaseCount} {sup.purchaseCount === 1 ? 'buy' : 'buys'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Purchase-by-purchase table */}
+            <div style={{ maxHeight: '220px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '10px' }}>
+              <table className="data-table" style={{ fontSize: '0.78rem' }}>
+                <thead>
+                  <tr>
+                    <th>{currentLang === 'kn' ? 'ದಿನಾಂಕ' : 'Date'}</th>
+                    <th style={{ textAlign: 'right' }}>{currentLang === 'kn' ? 'ಪ್ರಮಾಣ' : 'Qty'}</th>
+                    <th style={{ textAlign: 'right' }}>{currentLang === 'kn' ? 'ದರ' : 'Rate'}</th>
+                    <th style={{ textAlign: 'right' }}>{currentLang === 'kn' ? 'ಒಟ್ಟು' : 'Total'}</th>
+                    <th>{currentLang === 'kn' ? 'ಪೂರೈಕೆದಾರ' : 'Supplier'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(rateHistoryData.history || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', padding: '1rem', color: 'var(--text-secondary)' }}>
+                        {currentLang === 'kn' ? 'ಯಾವುದೇ ಖರೀದಿ ದಾಖಲೆಗಳಿಲ್ಲ.' : 'No purchase entries yet.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    [...(rateHistoryData.history || [])].reverse().map((h) => (
+                      <tr key={h.id}>
+                        <td style={{ whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
+                          {new Date(h.date).toLocaleDateString(currentLang === 'kn' ? 'kn-IN' : 'en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: '600', color: 'var(--text-main)' }}>
+                          {h.quantity} {h.unit}
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--text-main)' }}>
+                          ₹{Number(h.rate).toFixed(2)}
+                          {h.isEstimated && <span title="Estimated from current rate" style={{ color: '#f59e0b', marginLeft: '2px' }}>*</span>}
+                        </td>
+                        <td style={{ textAlign: 'right', fontWeight: '700', color: 'var(--status-instock)' }}>
+                          ₹{Number(h.totalCost).toFixed(2)}
+                        </td>
+                        <td style={{ color: 'var(--text-secondary)' }}>{h.supplier || '—'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {rateHistoryData.stats?.hasEstimatedRates && (
+              <div style={{ fontSize: '0.7rem', color: '#f59e0b', marginTop: '0.4rem' }}>
+                * {currentLang === 'kn' ? 'ಹಳೆಯ ದಾಖಲೆಗಳಿಗೆ ಪ್ರಸ್ತುತ ದರವನ್ನು ಅಂದಾಜು ಬಳಸಲಾಗಿದೆ.' : 'Older entries before rate tracking use the item’s current rate.'}
+              </div>
+            )}
+          </div>
+        ) : null}
       </Modal>
 
       {/* =========================================================================
@@ -4332,10 +4883,172 @@ export const HeadDashboard = () => {
       )}
 
       {/* =========================================================================
+          MODAL: LOG ACTUAL DINERS SERVED (NO AUTO STOCK DEDUCTION)
+          ========================================================================= */}
+      <Modal
+        isOpen={isLogDinersModalOpen}
+        onClose={() => setIsLogDinersModalOpen(false)}
+        title={`🍽️ ${currentLang === 'kn' ? 'ವಾಸ್ತವ ಊಟ ಮಾಡಿದವರನ್ನು ದಾಖಲಿಸಿ' : 'Log Actual Diners Served'}`}
+      >
+        <form onSubmit={handleSaveActualDiners}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">{currentLang === 'kn' ? 'ಶಾಖೆ ಘಟಕ' : 'Branch Unit'} *</label>
+              <select
+                className="form-select"
+                value={logDinersForm.branchId}
+                onChange={(e) => {
+                  const newBranchId = e.target.value;
+                  const existing = getLoggedCountsForBranchDate(newBranchId, logDinersForm.date);
+                  const hasExisting = existing.breakfastCount !== '' || existing.lunchCount !== '' || existing.snacksCount !== '' || existing.dinnerCount !== '';
+                  const dr = (branchOrdersData.recurringOrders || []).find((o) => o.branchId === newBranchId)?.dailyRecurring || {};
+                  setLogDinersForm((prev) => ({
+                    ...prev,
+                    branchId: newBranchId,
+                    breakfastCount: hasExisting ? existing.breakfastCount : String(dr.breakfastCount || 0),
+                    lunchCount: hasExisting ? existing.lunchCount : String(dr.lunchCount || 0),
+                    snacksCount: hasExisting ? existing.snacksCount : String(dr.snacksCount || 0),
+                    dinnerCount: hasExisting ? existing.dinnerCount : String(dr.dinnerCount || 0),
+                  }));
+                }}
+              >
+                {(branchOrdersData.recurringOrders || []).map((ord) => (
+                  <option key={ord.branchId} value={ord.branchId}>
+                    {currentLang === 'kn' && ord.branchNameKn ? ord.branchNameKn : ord.branchNameEn}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">{currentLang === 'kn' ? 'ದಿನಾಂಕ' : 'Date'} *</label>
+              <input
+                type="date"
+                className="form-input"
+                value={logDinersForm.date}
+                onChange={(e) => {
+                  const newDate = e.target.value;
+                  const existing = getLoggedCountsForBranchDate(logDinersForm.branchId, newDate);
+                  setLogDinersForm((prev) => ({
+                    ...prev,
+                    date: newDate,
+                    breakfastCount: existing.breakfastCount !== '' ? existing.breakfastCount : prev.breakfastCount,
+                    lunchCount: existing.lunchCount !== '' ? existing.lunchCount : prev.lunchCount,
+                    snacksCount: existing.snacksCount !== '' ? existing.snacksCount : prev.snacksCount,
+                    dinnerCount: existing.dinnerCount !== '' ? existing.dinnerCount : prev.dinnerCount,
+                  }));
+                }}
+                required
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              {currentLang === 'kn' ? 'ಊಟ ಮಾಡಿದವರ ಸಂಖ್ಯೆ:' : 'Actual people who ate:'}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ fontSize: '0.74rem', padding: '3px 9px' }}
+              onClick={() => prefillStandingCountsForBranch(logDinersForm.branchId)}
+            >
+              {currentLang === 'kn' ? 'ಖಾಯಂ ಸಂಖ್ಯೆಯನ್ನು ಭರ್ತಿ ಮಾಡಿ' : 'Fill from Standing Count'}
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '1rem' }}>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">🌅 {currentLang === 'kn' ? 'ಉಪಾಹಾರ' : 'Breakfast'}</label>
+              <input
+                type="number"
+                min="0"
+                className="form-input"
+                value={logDinersForm.breakfastCount}
+                onChange={(e) => setLogDinersForm({ ...logDinersForm, breakfastCount: e.target.value })}
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">🍛 {currentLang === 'kn' ? 'ಮಧ್ಯಾಹ್ನದ ಊಟ' : 'Lunch'}</label>
+              <input
+                type="number"
+                min="0"
+                className="form-input"
+                value={logDinersForm.lunchCount}
+                onChange={(e) => setLogDinersForm({ ...logDinersForm, lunchCount: e.target.value })}
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">☕ {currentLang === 'kn' ? 'ಸಂಜೆ ತಿಂಡಿ' : 'Evening Snacks'}</label>
+              <input
+                type="number"
+                min="0"
+                className="form-input"
+                value={logDinersForm.snacksCount}
+                onChange={(e) => setLogDinersForm({ ...logDinersForm, snacksCount: e.target.value })}
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">🌙 {currentLang === 'kn' ? 'ರಾತ್ರಿ ಊಟ' : 'Dinner'}</label>
+              <input
+                type="number"
+                min="0"
+                className="form-input"
+                value={logDinersForm.dinnerCount}
+                onChange={(e) => setLogDinersForm({ ...logDinersForm, dinnerCount: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '0.65rem 0.9rem',
+              borderRadius: '10px',
+              background: 'var(--bg-subtle)',
+              border: '1px solid var(--border-color)',
+              fontSize: '0.8rem',
+              color: 'var(--text-secondary)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '6px',
+            }}
+          >
+            <span>
+              {currentLang === 'kn'
+                ? 'ವರದಿಗಳಿಗೆ ನೇರವಾಗಿ ಉಳಿಸಲಾಗುತ್ತದೆ (ದಾಸ್ತಾನು ಸ್ವಯಂ ಕಡಿತವಾಗುವುದಿಲ್ಲ).'
+                : 'Updates Reports & Analytics directly. Does not auto-deduct stock.'}
+            </span>
+            <strong style={{ color: 'var(--status-instock)' }}>
+              {currentLang === 'kn' ? 'ಒಟ್ಟು:' : 'Total:'}{' '}
+              {(Number(logDinersForm.breakfastCount) || 0) +
+                (Number(logDinersForm.lunchCount) || 0) +
+                (Number(logDinersForm.snacksCount) || 0) +
+                (Number(logDinersForm.dinnerCount) || 0)}{' '}
+              {currentLang === 'kn' ? 'ಜನರು' : 'people'}
+            </strong>
+          </div>
+
+          <div className="modal-footer" style={{ margin: '1.25rem -1.5rem -1.5rem', padding: '1rem 1.5rem' }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setIsLogDinersModalOpen(false)}>
+              {t('head.cancel', 'Cancel')}
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={isSavingDiners}>
+              {isSavingDiners
+                ? (currentLang === 'kn' ? 'ಉಳಿಸಲಾಗುತ್ತಿದೆ...' : 'Saving...')
+                : (currentLang === 'kn' ? 'ಊಟದ ಸಂಖ್ಯೆ ಉಳಿಸಿ' : 'Save Diners Log')}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* =========================================================================
           MODAL: RECORD FOOD WASTAGE
           ========================================================================= */}
       <Modal
         isOpen={isWastageModalOpen}
+        zIndex={1200}
         onClose={() => {
           setIsWastageModalOpen(false);
           setWastageDishTarget(null);
@@ -4365,6 +5078,67 @@ export const HeadDashboard = () => {
               {t('categories.' + wastageDishTarget?.dish?.category, wastageDishTarget?.dish?.category)} • {editingMenu?.date || wastageDishTarget?.date || new Date().toISOString().split('T')[0]}
             </div>
           </div>
+
+          <div className="form-group">
+            <label className="form-label">{currentLang === 'kn' ? 'ಶಾಖೆ ಘಟಕ' : 'Branch Unit'} *</label>
+            <select
+              className="form-select"
+              value={wastageForm.branchId}
+              onChange={(e) => {
+                const bId = e.target.value;
+                const existing = (wastageDishTarget?.dish?.wastage?.branchEntries || []).find((be) => be.branchId === bId);
+                setWastageForm({
+                  branchId: bId,
+                  quantity: existing ? String(existing.quantity) : '',
+                  unit: existing?.unit || wastageForm.unit || 'kg',
+                  reason: existing?.reason || '',
+                });
+              }}
+            >
+              <option value="main_canteen">{currentLang === 'kn' ? 'ಮುಖ್ಯ ಕ್ಯಾಂಟೀನ್ / ಸಾಮಾನ್ಯ' : 'Main Canteen / General'}</option>
+              <option value="head_office">{currentLang === 'kn' ? 'ಪ್ರಧಾನ ಕಚೇರಿ' : 'Head Office'}</option>
+              <option value="mudranalaya">{currentLang === 'kn' ? 'ಮುದ್ರಣಾಲಯ' : 'Mudranalaya'}</option>
+              <option value="blood_bank">{currentLang === 'kn' ? 'ರಕ್ತನಿಧಿ' : 'Blood Centre'}</option>
+              <option value="samraksha">{currentLang === 'kn' ? 'ಸಂರಕ್ಷಾ' : 'Samraksha'}</option>
+              <option value="ashtanga_yoga">{currentLang === 'kn' ? 'ಅಷ್ಟಾಂಗ ಯೋಗ' : 'Ashtanga Yoga'}</option>
+            </select>
+          </div>
+
+          {Array.isArray(wastageDishTarget?.dish?.wastage?.branchEntries) && wastageDishTarget.dish.wastage.branchEntries.length > 0 && (
+            <div style={{ marginBottom: '1rem', padding: '0.6rem 0.8rem', borderRadius: '8px', background: 'var(--bg-subtle)', border: '1px solid var(--border-color)' }}>
+              <div style={{ fontSize: '0.73rem', fontWeight: '700', color: 'var(--text-secondary)', marginBottom: '0.4rem' }}>
+                {currentLang === 'kn' ? 'ಈಗಾಗಲೇ ದಾಖಲಾದ ಶಾಖೆವಾರು ವ್ಯರ್ಥ:' : 'Logged branch entries for this dish:'}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                {wastageDishTarget.dish.wastage.branchEntries.map((be) => (
+                  <span
+                    key={be.branchId}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '0.73rem',
+                      padding: '2px 8px',
+                      borderRadius: '10px',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    <strong>{currentLang === 'kn' ? be.branchNameKn : be.branchNameEn}:</strong> {be.quantity} {be.unit}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveWastageBranchEntry(be.branchId)}
+                      title="Remove branch entry"
+                      style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, fontWeight: '800' }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem' }}>
             <div className="form-group">
@@ -4444,7 +5218,7 @@ export const HeadDashboard = () => {
               <div>
                 <strong>{selectedMenuForWastage.title}</strong>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  {selectedMenuForWastage.items?.length || 0} {t('home.pureVegGuarantee', 'Prepared Vegetarian Dishes')}
+                  {selectedMenuForWastage.items?.length || 0} {currentLang === 'kn' ? 'ತಯಾರಿಸಿದ ಖಾದ್ಯಗಳು' : 'Prepared Dishes'}
                 </div>
               </div>
               <span
@@ -4466,7 +5240,7 @@ export const HeadDashboard = () => {
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th>{t('home.heroTitle', 'Dish Name')}</th>
+                    <th>{currentLang === 'kn' ? 'ಖಾದ್ಯದ ಹೆಸರು' : 'Dish Name'}</th>
                     <th>{t('worker.colCategory', 'Category')}</th>
                     <th>{t('head.colWastage', 'Wastage')}</th>
                     <th style={{ textAlign: 'center' }}>{t('head.colActions', 'Action')}</th>

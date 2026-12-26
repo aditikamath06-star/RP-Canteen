@@ -15,7 +15,7 @@ export const Navbar = () => {
 
   const handleLogout = async () => {
     await logout();
-    navigate('/');
+    navigate('/login');
   };
 
   return (
@@ -36,13 +36,16 @@ export const Navbar = () => {
 
         {/* Navigation Links and Action Controls */}
         <nav className="nav-links" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
-          <Link
-            to="/"
-            className={`nav-tab ${location.pathname === '/' ? 'active' : ''}`}
-          >
-            <Utensils size={16} />
-            <span>{t('nav.menu', 'Menu')}</span>
-          </Link>
+          {/* PRESERVED: Public Menu Navigation Link (change false to true to re-enable) */}
+          {false && (
+            <Link
+              to="/"
+              className={`nav-tab ${location.pathname === '/' ? 'active' : ''}`}
+            >
+              <Utensils size={16} />
+              <span>{t('nav.menu', 'Menu')}</span>
+            </Link>
+          )}
 
           {/* Role-based Dashboard Links */}
           {isAuthenticated ? (

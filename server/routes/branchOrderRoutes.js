@@ -716,4 +716,111 @@ router.post('/daily-deduct', authenticate, requireRole('head'), async (req, res)
   }
 });
 
+// @route   POST /api/branch-orders/log-diners
+// @desc    Manually log actual diners served for a branch & date (NO automatic stock deduction)
+// @access  Protected (Head only)
+router.post('/log-diners', authenticate, requireRole('head'), async (req, res) => {
+  try {
+    const {
+      branchId,
+      date,
+      breakfastCount = 0,
+      lunchCount = 0,
+      snacksCount = 0,
+      dinnerCount = 0,
+    } = req.body;
+
+    if (!branchId || !BRANCH_INFO[branchId]) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid branchId is required.',
+      });
+    }
+
+    const targetDate = (date || new Date().toISOString().split('T')[0]).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Date must be in YYYY-MM-DD format.',
+      });
+    }
+
+    let order = await BranchOrder.findOne({ branchId, orderType: 'daily_recurring' });
+    if (!order) {
+      order = await BranchOrder.create({
+        branchId,
+        branchNameEn: BRANCH_INFO[branchId].nameEn,
+        branchNameKn: BRANCH_INFO[branchId].nameKn,
+        orderType: 'daily_recurring',
+        status: 'active',
+        dailyRecurring: {
+          isActive: true,
+          breakfastCount: 0,
+          lunchCount: 0,
+          snacksCount: 0,
+          dinnerCount: 0,
+          notes: '',
+          deductionsHistory: [],
+        },
+        createdBy: req.user._id,
+      });
+    }
+
+    const sessions = [
+      { mealSession: 'Breakfast', count: Math.max(0, Math.round(Number(breakfastCount) || 0)) },
+      { mealSession: 'Lunch', count: Math.max(0, Math.round(Number(lunchCount) || 0)) },
+      { mealSession: 'Evening Snacks', count: Math.max(0, Math.round(Number(snacksCount) || 0)) },
+      { mealSession: 'Dinner', count: Math.max(0, Math.round(Number(dinnerCount) || 0)) },
+    ];
+
+    const now = new Date();
+    const existingHistory = Array.isArray(order.dailyRecurring?.deductionsHistory)
+      ? order.dailyRecurring.deductionsHistory.filter((h) => h.date !== targetDate)
+      : [];
+
+    sessions.forEach((s) => {
+      if (s.count > 0) {
+        existingHistory.push({
+          date: targetDate,
+          mealSession: s.mealSession,
+          peopleCount: s.count,
+          deductedAt: now,
+          deductedBy: req.user._id,
+          movements: [],
+        });
+      }
+    });
+
+    order.dailyRecurring.deductionsHistory = existingHistory;
+    await order.save();
+
+    const totalLogged = sessions.reduce((sum, s) => sum + s.count, 0);
+
+    await AuditLog.create({
+      action: 'BRANCH_DINERS_LOGGED',
+      entity: 'BranchOrder',
+      user: req.user._id,
+      username: req.user.username,
+      details: {
+        branchId,
+        branchName: BRANCH_INFO[branchId].nameEn,
+        date: targetDate,
+        sessions,
+        totalLogged,
+      },
+    }).catch((err) => console.error('[Audit Log Error]:', err.message));
+
+    res.json({
+      success: true,
+      message: `Logged ${totalLogged} actual diners for ${BRANCH_INFO[branchId].nameEn} on ${targetDate}. Inventory stock was not altered.`,
+      order,
+      totalLogged,
+      date: targetDate,
+    });
+  } catch (error) {
+    console.error('[Log Branch Diners Error]:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 module.exports = router;

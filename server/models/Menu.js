@@ -87,6 +87,22 @@ const menuItemSchema = new mongoose.Schema(
         trim: true,
         default: '',
       },
+      branchEntries: [
+        {
+          branchId: {
+            type: String,
+            enum: ['main_canteen', 'head_office', 'mudranalaya', 'blood_bank', 'samraksha', 'ashtanga_yoga'],
+            default: 'main_canteen',
+          },
+          branchNameEn: { type: String, trim: true, default: 'Main Canteen / General' },
+          branchNameKn: { type: String, trim: true, default: 'ಮುಖ್ಯ ಕ್ಯಾಂಟೀನ್ / ಸಾಮಾನ್ಯ' },
+          quantity: { type: Number, min: 0, default: 0 },
+          unit: { type: String, default: 'kg' },
+          reason: { type: String, trim: true, default: '' },
+          recordedAt: { type: Date, default: Date.now },
+          recordedBy: { type: String, trim: true, default: '' },
+        },
+      ],
     },
     feedback: {
       type: String,

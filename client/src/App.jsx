@@ -11,6 +11,34 @@ import { HeadDashboard } from './pages/HeadDashboard';
 import { BranchDashboard } from './pages/BranchDashboard';
 import { NotFound } from './pages/NotFound';
 
+// Toggle public Menu page visibility (set to true to re-enable public customer menu)
+const SHOW_PUBLIC_MENU = false;
+
+// Smart landing redirect when public Menu is hidden
+const HomeRoute = () => {
+  const { user, isAuthenticated, loading } = useAuth();
+  if (SHOW_PUBLIC_MENU) {
+    return <PublicHome />;
+  }
+  if (loading) {
+    return (
+      <div style={{ flexGrow: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '4rem' }}>
+        <p style={{ color: 'var(--text-secondary)' }}>Loading portal...</p>
+      </div>
+    );
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  if (user?.role === 'head') {
+    return <Navigate to="/head/dashboard" replace />;
+  }
+  if (user?.role === 'branch') {
+    return <Navigate to="/branch/dashboard" replace />;
+  }
+  return <Navigate to="/staff/dashboard" replace />;
+};
+
 // Protected Route wrapper with role-based guard
 const ProtectedRoute = ({ children, allowedRoles }) => {
   const { user, isAuthenticated, loading } = useAuth();
@@ -49,8 +77,8 @@ export default function App() {
           <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
           <Navbar />
           <Routes>
-            {/* Public Customer Route: Pure Vegetarian Daily Menu, No Prices */}
-            <Route path="/" element={<PublicHome />} />
+            {/* Public Customer Route (hidden when SHOW_PUBLIC_MENU is false; preserved for future re-enable) */}
+            <Route path="/" element={<HomeRoute />} />
 
             {/* Authorised Staff Login */}
             <Route path="/login" element={<StaffLogin />} />

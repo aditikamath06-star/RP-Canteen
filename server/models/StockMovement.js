@@ -38,6 +38,21 @@ const stockMovementSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    unitPrice: {
+      type: Number,
+      min: [0, 'Unit price cannot be negative'],
+      default: null,
+    },
+    totalCost: {
+      type: Number,
+      min: [0, 'Total cost cannot be negative'],
+      default: null,
+    },
+    supplier: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     reason: {
       type: String,
       required: [true, 'A reason for stock movement is required'],

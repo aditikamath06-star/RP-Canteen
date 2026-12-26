@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 
-export const Modal = ({ isOpen, onClose, title, children, maxWidth = '580px' }) => {
+export const Modal = ({ isOpen, onClose, title, children, maxWidth = '580px', zIndex }) => {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && isOpen) {
@@ -15,7 +15,13 @@ export const Modal = ({ isOpen, onClose, title, children, maxWidth = '580px' }) 
   if (!isOpen) return null;
 
   return (
-    <div className="modal-overlay" onClick={onClose} role="dialog" aria-modal="true">
+    <div
+      className="modal-overlay"
+      style={zIndex ? { zIndex } : undefined}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
       <div
         className="modal-card"
         style={{ maxWidth }}

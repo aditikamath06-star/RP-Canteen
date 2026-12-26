@@ -323,6 +323,7 @@
 }
 
 [data-theme="dark"] div[style*="background: #f8fafc"],
+[data-theme="dark"] div[style*="background: rgb(248, 250, 252)"],
 [data-theme="dark"] div[style*="background:#f8fafc"] {
   background: var(--bg-surface-elevated) !important;
   border-color: var(--border-color) !important;
@@ -330,9 +331,12 @@
 }
 
 [data-theme="dark"] div[style*="background: #f1f5f9"],
-[data-theme="dark"] span[style*="background: #f1f5f9"] {
+[data-theme="dark"] div[style*="background: rgb(241, 245, 249)"],
+[data-theme="dark"] span[style*="background: #f1f5f9"],
+[data-theme="dark"] span[style*="background: rgb(241, 245, 249)"] {
   background: var(--bg-surface-elevated) !important;
   color: var(--text-main) !important;
+  border-color: var(--border-color) !important;
 }
 
 [data-theme="dark"] p[style*="color: #64748b"],
@@ -1440,7 +1444,9 @@ input, select, textarea {
 
 .form-input, .form-select, .form-textarea {
   width: 100%;
-  padding: 0.65rem 0.85rem;
+  padding: 0.55rem 0.85rem;
+  min-height: 38px;
+  line-height: 1.5;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background-color: #ffffff;

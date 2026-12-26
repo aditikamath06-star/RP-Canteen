@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../services/api';
+import { RateAnalysisTab } from './RateAnalysisTab';
+import { WastageAnalysisSection } from './WastageAnalysisSection';
 import {
   TrendingUp,
   TrendingDown,
@@ -24,7 +26,10 @@ export const ReportsView = () => {
   const { i18n } = useTranslation();
   const currentLang = i18n.language?.startsWith('kn') ? 'kn' : 'en';
 
-  const [timeframe, setTimeframe] = useState('month'); // 'week' | 'month' | 'year' | 'custom'
+  const [timeframe, setTimeframe] = useState('month'); // 'day' | 'week' | 'month' | 'year' | 'custom'
+  const [dinersChartMode, setDinersChartMode] = useState('daily'); // 'daily' | 'monthly'
+  const [selectedDinersMonth, setSelectedDinersMonth] = useState(''); // 'YYYY-MM' drill-down filter for day-wise view
+  const [hoveredBarKey, setHoveredBarKey] = useState(null);
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [loading, setLoading] = useState(false);
@@ -158,6 +163,7 @@ export const ReportsView = () => {
           {/* Preset Buttons */}
           <div style={{ display: 'flex', background: '#f1f5f9', borderRadius: '10px', padding: '3px' }}>
             {[
+              { id: 'day', labelEn: 'Daily (Today)', labelKn: 'ದೈನಂದಿನ (ಇಂದು)' },
               { id: 'week', labelEn: 'Weekly (7d)', labelKn: 'ವಾರ (೭ ದಿನ)' },
               { id: 'month', labelEn: 'Monthly (30d)', labelKn: 'ಮಾಸಿಕ (೩೦ ದಿನ)' },
               { id: 'year', labelEn: 'Yearly (365d)', labelKn: 'ವಾರ್ಷಿಕ (೧ ವರ್ಷ)' },
@@ -178,7 +184,12 @@ export const ReportsView = () => {
                   cursor: 'pointer',
                   transition: 'all 0.15s ease',
                 }}
-                onClick={() => setTimeframe(tf.id)}
+                onClick={() => {
+                  setTimeframe(tf.id);
+                  setDinersChartMode(tf.id === 'year' ? 'monthly' : 'daily');
+                  setSelectedDinersMonth('');
+                  setHoveredBarKey(null);
+                }}
               >
                 {currentLang === 'kn' ? tf.labelKn : tf.labelEn}
               </button>
@@ -397,6 +408,7 @@ export const ReportsView = () => {
       >
         {[
           { id: 'overview', labelEn: 'Executive Summary', labelKn: 'ಒಟ್ಟಾರೆ ಸಾರಾಂಶ' },
+          { id: 'rate_analysis', labelEn: 'Rate-wise Cost Analysis', labelKn: 'ದರ-ಆಧಾರಿತ ವೆಚ್ಚ ವಿಶ್ಲೇಷಣೆ' },
           { id: 'consumption_rate', labelEn: 'Inventory Consumption & Burn Rate', labelKn: 'ದಾಸ್ತಾನು ಬಳಕೆ ಮತ್ತು ದೈನಂದಿನ ವೇಗ' },
           { id: 'diners', labelEn: 'People Eating in Canteen', labelKn: 'ಶಾಖೆಗಳ ಊಟದ ವಿವರಗಳು' },
           { id: 'wastage', labelEn: 'Food Wastage Analysis', labelKn: 'ಆಹಾರ ವ್ಯರ್ಥದ ವಿಶ್ಲೇಷಣೆ' },
@@ -423,186 +435,504 @@ export const ReportsView = () => {
       </div>
 
       {/* =========================================================================
+          TAB: RATE-WISE COST ANALYSIS (PRODUCT-WISE)
+          ========================================================================= */}
+      {activeTab === 'rate_analysis' && (
+        <RateAnalysisTab
+          timeframe={timeframe}
+          customStart={customStart}
+          customEnd={customEnd}
+          currentLang={currentLang}
+        />
+      )}
+
+      {/* =========================================================================
           TAB 1: EXECUTIVE SUMMARY (CHARTS + OVERVIEW)
           ========================================================================= */}
       {(activeTab === 'overview' || activeTab === 'diners') && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
-          {/* Chart 1: Daily Diners Trend (Bar Chart SVG) */}
-          <div
-            style={{
-              background: '#ffffff',
-              border: '1px solid #e2e8f0',
-              borderRadius: '16px',
-              padding: '1.5rem',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-              overflow: 'hidden',
-              boxSizing: 'border-box',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700', color: '#0f172a' }}>
-                  {currentLang === 'kn' ? 'ದೈನಂದಿನ ಊಟ ಸೇವಿಸಿದ ಜನರ ಪ್ರವೃತ್ತಿ' : 'Daily Diners Trend'}
-                </h3>
-                <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                  {timeframe === 'year'
-                    ? (currentLang === 'kn' ? 'ವರ್ಷದ ಮಾಸಿಕ ಊಟ ಮಾಡಿದವರ ಸಾರಾಂಶ' : 'Monthly diner counts across the year')
-                    : (currentLang === 'kn' ? 'ಆಯ್ಕೆಮಾಡಿದ ಅವಧಿಯಲ್ಲಿ ದಿನಂಪ್ರತಿ ಊಟ ಮಾಡಿದವರು' : 'Daily headcount fed in canteen')}
-                </span>
-              </div>
-            </div>
+          {/* Chart 1: Diners Trend (Month-wise & Day-wise with Drill-Down) */}
+          {(() => {
+            const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const MONTH_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+            const formatMonthShort = (ym) => {
+              if (!ym || ym.length < 7) return ym || '';
+              const y = ym.slice(2, 4);
+              const m = parseInt(ym.slice(5, 7), 10) - 1;
+              return `${MONTH_SHORT[m] || ym.slice(5)} '${y}`;
+            };
+            const formatMonthFull = (ym) => {
+              if (!ym || ym.length < 7) return ym || '';
+              const y = ym.slice(0, 4);
+              const m = parseInt(ym.slice(5, 7), 10) - 1;
+              return `${MONTH_FULL[m] || ym.slice(5)} ${y}`;
+            };
+            const formatDayLabel = (dStr) => {
+              if (!dStr || dStr.length < 10) return dStr || '';
+              const m = parseInt(dStr.slice(5, 7), 10) - 1;
+              const d = dStr.slice(8, 10);
+              return `${d} ${MONTH_SHORT[m] || ''}`.trim();
+            };
 
-            {/* Responsive Pure SVG Bar Chart */}
-            {(() => {
-              const rawSeries = dinersPillar.dailyDinersTimeSeries || [];
+            const rawSeries = dinersPillar.dailyDinersTimeSeries || [];
+            const availableMonths = Array.from(
+              new Set(rawSeries.map((s) => (s.date ? s.date.slice(0, 7) : '')).filter(Boolean))
+            ).sort((a, b) => b.localeCompare(a)); // newest first
 
-              if (rawSeries.length === 0) {
-                return (
-                  <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8', fontSize: '0.85rem' }}>
-                    {currentLang === 'kn' ? 'ಯಾವುದೇ ಡೇಟಾ ಲಭ್ಯವಿಲ್ಲ' : 'No dining data in this timeframe.'}
-                  </div>
-                );
-              }
+            const showMonthDropdown = rawSeries.length > 31 && dinersChartMode === 'daily';
+            const activeMonthFilter = showMonthDropdown
+              ? (selectedDinersMonth && availableMonths.includes(selectedDinersMonth)
+                  ? selectedDinersMonth
+                  : availableMonths[0] || '')
+              : '';
 
-              // If more than 31 days (e.g. Yearly), group into clean monthly bars
-              let chartData = rawSeries;
-              if (rawSeries.length > 31) {
-                const monthMap = {};
-                rawSeries.forEach((s) => {
-                  const key = s.date ? s.date.slice(0, 7) : 'Unknown'; // YYYY-MM
-                  if (!monthMap[key]) {
-                    monthMap[key] = { date: key, label: key, total: 0, breakfast: 0, lunch: 0, snacks: 0, dinner: 0 };
+            const isMonthlyView = rawSeries.length > 31 && dinersChartMode === 'monthly';
+            let chartData = rawSeries;
+
+            if (isMonthlyView) {
+              const monthMap = {};
+              rawSeries.forEach((s) => {
+                const key = s.date ? s.date.slice(0, 7) : 'Unknown';
+                if (!monthMap[key]) {
+                  monthMap[key] = { date: key, total: 0, breakfast: 0, lunch: 0, snacks: 0, dinner: 0, activeDays: 0, byBranch: {} };
+                }
+                monthMap[key].total += s.total || 0;
+                monthMap[key].breakfast += s.breakfast || 0;
+                monthMap[key].lunch += s.lunch || 0;
+                monthMap[key].snacks += s.snacks || 0;
+                monthMap[key].dinner += s.dinner || 0;
+                if ((s.total || 0) > 0) monthMap[key].activeDays += 1;
+                Object.values(s.byBranch || {}).forEach((br) => {
+                  const bKey = br.branchId || br.name;
+                  if (!monthMap[key].byBranch[bKey]) {
+                    monthMap[key].byBranch[bKey] = {
+                      branchId: br.branchId,
+                      name: br.name,
+                      nameKn: br.nameKn,
+                      breakfast: 0,
+                      lunch: 0,
+                      snacks: 0,
+                      dinner: 0,
+                      total: 0,
+                    };
                   }
-                  monthMap[key].total += s.total || 0;
-                  monthMap[key].breakfast += s.breakfast || 0;
-                  monthMap[key].lunch += s.lunch || 0;
-                  monthMap[key].snacks += s.snacks || 0;
-                  monthMap[key].dinner += s.dinner || 0;
+                  monthMap[key].byBranch[bKey].breakfast += br.breakfast || 0;
+                  monthMap[key].byBranch[bKey].lunch += br.lunch || 0;
+                  monthMap[key].byBranch[bKey].snacks += br.snacks || 0;
+                  monthMap[key].byBranch[bKey].dinner += br.dinner || 0;
+                  monthMap[key].byBranch[bKey].total += br.total || 0;
                 });
-                chartData = Object.values(monthMap).sort((a, b) => a.date.localeCompare(b.date));
-              }
+              });
+              chartData = Object.values(monthMap).sort((a, b) => a.date.localeCompare(b.date));
+            } else if (activeMonthFilter) {
+              chartData = rawSeries.filter((s) => s.date && s.date.startsWith(activeMonthFilter));
+            }
 
-              const maxDiners = Math.max(10, ...chartData.map((s) => s.total || 0));
-              const svgWidth = 460;
-              const svgHeight = 200;
-              const marginLeft = 38;
-              const marginRight = 16;
-              const marginTop = 20;
-              const marginBottom = 36;
-              const plotWidth = svgWidth - marginLeft - marginRight;
-              const plotHeight = svgHeight - marginTop - marginBottom;
+            const activeBars = chartData.filter((s) => (s.total || 0) > 0);
+            const totalInView = activeBars.reduce((sum, s) => sum + (s.total || 0), 0);
+            const avgInView = activeBars.length > 0 ? Math.round(totalInView / activeBars.length) : 0;
+            const peakItem = activeBars.reduce((best, s) => (!best || s.total > best.total ? s : best), null);
+            const focusedBar = (hoveredBarKey && chartData.find((b) => b.date === hoveredBarKey)) || peakItem || chartData[chartData.length - 1] || null;
 
-              const count = chartData.length;
-              const slotWidth = plotWidth / (count || 1);
-              const barWidth = Math.max(4, Math.min(26, slotWidth * 0.65));
+            const maxDiners = Math.max(10, ...chartData.map((s) => s.total || 0));
+            const svgWidth = 520;
+            const svgHeight = 210;
+            const marginLeft = 42;
+            const marginRight = 16;
+            const marginTop = 24;
+            const marginBottom = 40;
+            const plotWidth = svgWidth - marginLeft - marginRight;
+            const plotHeight = svgHeight - marginTop - marginBottom;
 
-              return (
-                <div style={{ width: '100%', overflow: 'hidden' }}>
-                  <svg
-                    viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-                    style={{ width: '100%', height: 'auto', display: 'block', overflow: 'hidden' }}
-                  >
-                    {/* Horizontal Grid lines & Y-Axis values */}
-                    {[0, 0.25, 0.5, 0.75, 1].map((pct, i) => {
-                      const y = marginTop + plotHeight - pct * plotHeight;
-                      const val = Math.round(pct * maxDiners);
-                      return (
-                        <g key={i}>
-                          <line
-                            x1={marginLeft}
-                            y1={y}
-                            x2={svgWidth - marginRight}
-                            y2={y}
-                            stroke="#f1f5f9"
-                            strokeWidth="1"
-                            strokeDasharray={pct > 0 ? '3 3' : 'none'}
-                          />
-                          <text
-                            x={marginLeft - 6}
-                            y={y + 3}
-                            textAnchor="end"
-                            fontSize="9"
-                            fill="#94a3b8"
-                            fontWeight="500"
-                          >
-                            {val}
-                          </text>
-                        </g>
-                      );
-                    })}
+            const count = chartData.length;
+            const slotWidth = plotWidth / (count || 1);
+            const barWidth = Math.max(6, Math.min(30, slotWidth * 0.65));
 
-                    {/* Bars */}
-                    {chartData.map((item, idx) => {
-                      const x = marginLeft + idx * slotWidth + (slotWidth - barWidth) / 2;
-                      const barH = Math.max(2, (item.total / maxDiners) * plotHeight);
-                      const y = marginTop + plotHeight - barH;
-                      const isYearly = rawSeries.length > 31;
-                      const dateLabel = isYearly ? item.date.slice(5) : item.date ? item.date.slice(5) : '';
-
-                      // Show label on bottom:
-                      // All if count <= 12, every 5th if monthly
-                      const showLabel = count <= 14 || (idx % Math.ceil(count / 7) === 0) || idx === count - 1;
-
-                      return (
-                        <g key={idx}>
-                          <rect
-                            x={x}
-                            y={y}
-                            width={barWidth}
-                            height={barH}
-                            rx="3"
-                            fill={item.total > 0 ? '#16a34a' : '#e2e8f0'}
-                            opacity={item.total > 0 ? 0.92 : 0.45}
-                          >
-                            <title>{`${item.date}: ${item.total} people (Breakfast: ${item.breakfast}, Lunch: ${item.lunch}, Snacks: ${item.snacks}, Dinner: ${item.dinner})`}</title>
-                          </rect>
-
-                          {/* Date Tick below X Axis */}
-                          {showLabel && (
-                            <text
-                              x={x + barWidth / 2}
-                              y={marginTop + plotHeight + 16}
-                              textAnchor="middle"
-                              fontSize="8"
-                              fill="#64748b"
-                            >
-                              {dateLabel}
-                            </text>
-                          )}
-
-                          {/* Headcount Number above bar */}
-                          {item.total > 0 && slotWidth >= 16 && (
-                            <text
-                              x={x + barWidth / 2}
-                              y={y - 4}
-                              textAnchor="middle"
-                              fontSize="8"
-                              fontWeight="700"
-                              fill="#15803d"
-                            >
-                              {item.total}
-                            </text>
-                          )}
-                        </g>
-                      );
-                    })}
-                  </svg>
-                  <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', marginTop: '6px', fontSize: '0.75rem', color: '#64748b' }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                      <span style={{ width: '10px', height: '10px', background: '#16a34a', borderRadius: '2px' }} />
-                      {currentLang === 'kn' ? 'ಊಟ ಸೇವಿಸಿದ ಜನರ ಸಂಖ್ಯೆ' : 'Diners Served'}
+            return (
+              <div
+                style={{
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '16px',
+                  padding: '1.35rem 1.5rem',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                  overflow: 'hidden',
+                  boxSizing: 'border-box',
+                }}
+              >
+                {/* Header + Clear Mode Switcher */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                      {isMonthlyView
+                        ? (currentLang === 'kn' ? 'ತಿಂಗಳುವಾರು ಊಟದ ಪ್ರವೃತ್ತಿ' : 'Diners Trend — Month-wise')
+                        : activeMonthFilter
+                        ? (currentLang === 'kn' ? `${formatMonthFull(activeMonthFilter)} — ದಿನವಾರು` : `Diners Trend — ${formatMonthFull(activeMonthFilter)}`)
+                        : (currentLang === 'kn' ? 'ದಿನವಾರು ಊಟದ ಪ್ರವೃತ್ತಿ' : 'Diners Trend — Day-wise')}
+                    </h3>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                      {isMonthlyView
+                        ? (currentLang === 'kn' ? 'ಶಾಖೆವಾರು ವಿವರ ನೋಡಲು ಹೋವರ್ ಮಾಡಿ / ದಿನವಾರು ನೋಡಲು ಕ್ಲಿಕ್ ಮಾಡಿ' : 'Hover for meal & branch breakdown • Click any month for day-wise view')
+                        : (currentLang === 'kn' ? 'ಊಟ ಹಾಗೂ ಶಾಖೆವಾರು ವಿಭಜನೆ ನೋಡಲು ಯಾವುದೇ ದಿನದ ಬಾರ್ ಮೇಲೆ ಕ್ಲಿಕ್ / ಹೋವರ್ ಮಾಡಿ' : 'Hover or click any bar to inspect meal-wise & branch-wise breakdown')}
                     </span>
                   </div>
+
+                  {/* Clean Toggle: Month-wise | Day-wise (only when range > 31 days) */}
+                  {rawSeries.length > 31 && (
+                    <div
+                      className="no-print"
+                      style={{
+                        display: 'inline-flex',
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '8px',
+                        padding: '2px',
+                      }}
+                    >
+                      {[
+                        { id: 'monthly', labelEn: 'Month-wise', labelKn: 'ತಿಂಗಳುವಾರು' },
+                        { id: 'daily', labelEn: 'Day-wise', labelKn: 'ದಿನವಾರು' },
+                      ].map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => {
+                            setDinersChartMode(mode.id);
+                            setHoveredBarKey(null);
+                            if (mode.id === 'daily' && !selectedDinersMonth && availableMonths.length > 0) {
+                              setSelectedDinersMonth(availableMonths[0]);
+                            }
+                          }}
+                          style={{
+                            padding: '5px 11px',
+                            fontSize: '0.75rem',
+                            fontWeight: dinersChartMode === mode.id ? '700' : '500',
+                            borderRadius: '6px',
+                            border: 'none',
+                            cursor: 'pointer',
+                            background: dinersChartMode === mode.id ? 'var(--bg-surface)' : 'transparent',
+                            color: dinersChartMode === mode.id ? 'var(--status-instock)' : 'var(--text-secondary)',
+                            boxShadow: dinersChartMode === mode.id ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
+                          }}
+                        >
+                          {currentLang === 'kn' ? mode.labelKn : mode.labelEn}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              );
-            })()}
-          </div>
+
+                {/* Month Drill-Down Bar (shown when in Yearly -> Day-wise mode) */}
+                {showMonthDropdown && (
+                  <div
+                    className="no-print"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '0.5rem',
+                      marginBottom: '0.75rem',
+                      padding: '0.45rem 0.7rem',
+                      background: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: '10px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDinersChartMode('monthly');
+                        setHoveredBarKey(null);
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        padding: '2px 4px',
+                        fontSize: '0.76rem',
+                        fontWeight: '700',
+                        color: 'var(--status-instock)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ← {currentLang === 'kn' ? 'ಎಲ್ಲಾ ತಿಂಗಳುಗಳು' : 'Back to All Months'}
+                    </button>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        {currentLang === 'kn' ? 'ತಿಂಗಳು ಆಯ್ಕೆಮಾಡಿ:' : 'Select Month:'}
+                      </span>
+                      <select
+                        className="form-select"
+                        style={{ width: 'auto', minHeight: '36px', height: 'auto', fontSize: '0.8rem', padding: '5px 12px', lineHeight: 1.5 }}
+                        value={activeMonthFilter}
+                        onChange={(e) => {
+                          setSelectedDinersMonth(e.target.value);
+                          setHoveredBarKey(null);
+                        }}
+                      >
+                        {availableMonths.map((ym) => (
+                          <option key={ym} value={ym}>
+                            {formatMonthFull(ym)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {rawSeries.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                    {currentLang === 'kn' ? 'ಯಾವುದೇ ಡೇಟಾ ಲಭ್ಯವಿಲ್ಲ' : 'No dining data in this timeframe.'}
+                  </div>
+                ) : (
+                  <div style={{ width: '100%' }}>
+                    <svg
+                      viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                      style={{ width: '100%', height: 'auto', display: 'block' }}
+                    >
+                      {/* Horizontal Grid lines & Y-Axis values */}
+                      {[0, 0.25, 0.5, 0.75, 1].map((pct, i) => {
+                        const y = marginTop + plotHeight - pct * plotHeight;
+                        const val = Math.round(pct * maxDiners);
+                        return (
+                          <g key={i}>
+                            <line
+                              x1={marginLeft}
+                              y1={y}
+                              x2={svgWidth - marginRight}
+                              y2={y}
+                              stroke="var(--border-color)"
+                              strokeWidth="1"
+                              strokeDasharray={pct > 0 ? '3 3' : 'none'}
+                            />
+                            <text
+                              x={marginLeft - 6}
+                              y={y + 3}
+                              textAnchor="end"
+                              fontSize="9"
+                              fill="var(--text-secondary)"
+                              fontWeight="500"
+                            >
+                              {val}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      {/* Bars */}
+                      {chartData.map((item, idx) => {
+                        const x = marginLeft + idx * slotWidth + (slotWidth - barWidth) / 2;
+                        const barH = item.total > 0 ? Math.max(3, (item.total / maxDiners) * plotHeight) : 2;
+                        const y = marginTop + plotHeight - barH;
+                        const isFocused = focusedBar && focusedBar.date === item.date;
+
+                        const dateLabel = isMonthlyView
+                          ? formatMonthShort(item.date)
+                          : activeMonthFilter
+                          ? item.date.slice(8, 10)
+                          : formatDayLabel(item.date);
+
+                        const showLabel = isMonthlyView
+                          ? true
+                          : (count <= 16 || idx % Math.ceil(count / 10) === 0 || idx === count - 1);
+
+                        return (
+                          <g
+                            key={item.date || idx}
+                            style={{ cursor: 'pointer' }}
+                            onMouseEnter={() => setHoveredBarKey(item.date)}
+                            onClick={() => {
+                              if (isMonthlyView) {
+                                setSelectedDinersMonth(item.date);
+                                setDinersChartMode('daily');
+                                setHoveredBarKey(null);
+                              } else {
+                                setHoveredBarKey(item.date);
+                              }
+                            }}
+                          >
+                            <rect
+                              x={x}
+                              y={y}
+                              width={barWidth}
+                              height={barH}
+                              rx="3"
+                              fill={item.total > 0 ? (isFocused ? '#15803d' : '#16a34a') : 'var(--border-color)'}
+                              opacity={item.total > 0 ? (isFocused ? 1 : 0.85) : 0.45}
+                            >
+                              <title>
+                                {(() => {
+                                  const brLines = Object.values(item.byBranch || {})
+                                    .filter((br) => (br.total || 0) > 0)
+                                    .sort((a, b) => b.total - a.total)
+                                    .map((br) => `${currentLang === 'kn' && br.nameKn ? br.nameKn : br.name}: ${br.total}`)
+                                    .join(', ');
+                                  const header = isMonthlyView
+                                    ? `${formatMonthFull(item.date)}: ${item.total} diners`
+                                    : `${formatDayLabel(item.date)}: ${item.total} diners (B: ${item.breakfast}, L: ${item.lunch}, S: ${item.snacks}, D: ${item.dinner})`;
+                                  return brLines ? `${header}\n${brLines}` : header;
+                                })()}
+                              </title>
+                            </rect>
+
+                            {/* Date Tick below X Axis */}
+                            {showLabel && (
+                              <text
+                                x={x + barWidth / 2}
+                                y={marginTop + plotHeight + 16}
+                                textAnchor="middle"
+                                fontSize={isMonthlyView ? '8' : '8'}
+                                fontWeight={isFocused ? '700' : '500'}
+                                fill={isFocused ? 'var(--text-main)' : 'var(--text-secondary)'}
+                              >
+                                {dateLabel}
+                              </text>
+                            )}
+
+                            {/* Headcount Number above bar */}
+                            {item.total > 0 && (slotWidth >= 18 || isFocused) && (
+                              <text
+                                x={x + barWidth / 2}
+                                y={y - 5}
+                                textAnchor="middle"
+                                fontSize={isMonthlyView ? '8.5' : '7.5'}
+                                fontWeight="700"
+                                fill="var(--status-instock)"
+                              >
+                                {item.total}
+                              </text>
+                            )}
+                          </g>
+                        );
+                      })}
+                    </svg>
+
+                    {/* Live Selected / Hovered Breakdown Strip (Meal-wise + Branch-wise) */}
+                    {focusedBar && (() => {
+                      const branchList = Object.values(focusedBar.byBranch || {})
+                        .filter((br) => (br.total || 0) > 0)
+                        .sort((a, b) => b.total - a.total);
+                      const branchColors = {
+                        head_office: '#0ea5e9',
+                        mudranalaya: '#a855f7',
+                        blood_bank: '#f43f5e',
+                        samraksha: '#14b8a6',
+                        ashtanga_yoga: '#f59e0b',
+                      };
+
+                      return (
+                        <div
+                          style={{
+                            marginTop: '0.65rem',
+                            padding: '0.65rem 0.9rem',
+                            background: 'var(--bg-subtle)',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '10px',
+                            fontSize: '0.78rem',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                              gap: '0.5rem',
+                            }}
+                          >
+                            <div>
+                              <strong style={{ color: 'var(--text-main)' }}>
+                                {isMonthlyView ? formatMonthFull(focusedBar.date) : formatDayLabel(focusedBar.date)}
+                              </strong>
+                              <span style={{ color: 'var(--status-instock)', fontWeight: '800', marginLeft: '8px' }}>
+                                {(focusedBar.total || 0).toLocaleString('en-IN')} {currentLang === 'kn' ? 'ಜನರು' : 'diners'}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', color: 'var(--text-secondary)', fontSize: '0.74rem' }}>
+                              <span>🌅 {focusedBar.breakfast || 0}</span>
+                              <span>🍛 {focusedBar.lunch || 0}</span>
+                              <span>☕ {focusedBar.snacks || 0}</span>
+                              <span>🌙 {focusedBar.dinner || 0}</span>
+                            </div>
+                          </div>
+
+                          {branchList.length > 0 && (
+                            <div
+                              style={{
+                                marginTop: '0.5rem',
+                                paddingTop: '0.5rem',
+                                borderTop: '1px solid var(--border-color)',
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <span style={{ fontSize: '0.71rem', color: 'var(--text-secondary)', fontWeight: '600', marginRight: '2px' }}>
+                                {currentLang === 'kn' ? 'ಶಾಖೆವಾರು:' : 'By branch:'}
+                              </span>
+                              {branchList.map((br) => {
+                                const bColor = branchColors[br.branchId] || '#16a34a';
+                                return (
+                                  <span
+                                    key={br.branchId || br.name}
+                                    title={`${currentLang === 'kn' && br.nameKn ? br.nameKn : br.name} — B: ${br.breakfast || 0}, L: ${br.lunch || 0}, S: ${br.snacks || 0}, D: ${br.dinner || 0}`}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px',
+                                      padding: '2px 8px',
+                                      borderRadius: '10px',
+                                      fontSize: '0.72rem',
+                                      background: 'var(--bg-surface)',
+                                      border: `1px solid ${bColor}`,
+                                      color: 'var(--text-main)',
+                                    }}
+                                  >
+                                    <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: bColor }} />
+                                    <span>{currentLang === 'kn' && br.nameKn ? br.nameKn : br.name}:</span>
+                                    <strong style={{ color: bColor }}>{(br.total || 0).toLocaleString('en-IN')}</strong>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Quick Summary Row */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginTop: '0.55rem', fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                      <span>
+                        {isMonthlyView ? (currentLang === 'kn' ? 'ಒಟ್ಟು:' : 'Total:') : (currentLang === 'kn' ? 'ಈ ಅವಧಿಯಲ್ಲಿ ಒಟ್ಟು:' : 'Period total:')}{' '}
+                        <strong style={{ color: 'var(--text-main)' }}>{totalInView.toLocaleString('en-IN')}</strong>
+                      </span>
+                      <span>
+                        {isMonthlyView ? (currentLang === 'kn' ? 'ಸರಾಸರಿ / ತಿಂಗಳು:' : 'Avg / month:') : (currentLang === 'kn' ? 'ಸರಾಸರಿ / ದಿನ:' : 'Avg / day:')}{' '}
+                        <strong style={{ color: 'var(--text-main)' }}>{avgInView.toLocaleString('en-IN')}</strong>
+                      </span>
+                      {peakItem && (
+                        <span>
+                          {currentLang === 'kn' ? 'ಗರಿಷ್ಠ:' : 'Peak:'}{' '}
+                          <strong style={{ color: 'var(--status-instock)' }}>
+                            {peakItem.total.toLocaleString('en-IN')}
+                          </strong>{' '}
+                          ({isMonthlyView ? formatMonthShort(peakItem.date) : formatDayLabel(peakItem.date)})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Chart 2: Branch Headcounts Share (Donut / Distribution) */}
           <div
             style={{
-              background: '#ffffff',
-              border: '1px solid #e2e8f0',
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-color)',
               borderRadius: '16px',
               padding: '1.5rem',
               boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
@@ -612,14 +942,14 @@ export const ReportsView = () => {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700', color: '#0f172a' }}>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-main)' }}>
                   {currentLang === 'kn' ? 'ಶಾಖಾವಾರು ಊಟದ ಹಂಚಿಕೆ' : 'Branch Dining Distribution'}
                 </h3>
-                <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
                   {currentLang === 'kn' ? '೫ ಶಾಖೆಗಳ ಬೇಡಿಕೆ ಪ್ರಮಾಣ' : 'Meal shares across all 5 branches'}
                 </span>
               </div>
-              <Building2 size={20} style={{ color: '#0369a1' }} />
+              <Building2 size={20} style={{ color: '#0ea5e9' }} />
             </div>
 
             {/* Branch Share List with visual percentage bars */}
@@ -627,33 +957,41 @@ export const ReportsView = () => {
               {(dinersPillar.branchBreakdown || []).map((b, i) => {
                 const totalFed = dinersPillar.totalPeopleFed || 1;
                 const pct = Math.round((b.total / totalFed) * 100) || 0;
-                const colors = ['#0284c7', '#7c3aed', '#e11d48', '#0f766e', '#d97706'];
+                const colors = ['#0ea5e9', '#a855f7', '#f43f5e', '#14b8a6', '#f59e0b'];
                 const color = colors[i % colors.length];
 
                 return (
-                  <div key={i} style={{ padding: '8px 12px', background: '#f8fafc', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                      <span style={{ fontWeight: '700', fontSize: '0.88rem', color: '#1e293b' }}>
+                  <div
+                    key={i}
+                    style={{
+                      padding: '10px 12px',
+                      background: 'var(--bg-subtle)',
+                      borderRadius: '10px',
+                      border: '1px solid var(--border-color)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px', gap: '8px' }}>
+                      <span style={{ fontWeight: '700', fontSize: '0.88rem', color: 'var(--text-main)' }}>
                         {currentLang === 'kn' && b.nameKn ? b.nameKn : b.name}
                       </span>
-                      <span style={{ fontSize: '0.85rem', fontWeight: '800', color }}>
+                      <span style={{ fontSize: '0.85rem', fontWeight: '800', color, whiteSpace: 'nowrap' }}>
                         {b.total} {currentLang === 'kn' ? 'ಜನರು' : 'people'} ({pct}%)
                       </span>
                     </div>
 
                     {/* Progress Bar */}
-                    <div style={{ width: '100%', height: '7px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ width: '100%', height: '7px', background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '4px', overflow: 'hidden' }}>
                       <div style={{ width: `${Math.min(100, pct)}%`, height: '100%', background: color, borderRadius: '4px', transition: 'width 0.3s ease' }} />
                     </div>
 
-                    <div style={{ display: 'flex', gap: '10px', marginTop: '4px', fontSize: '0.72rem', color: '#64748b' }}>
-                      <span>{currentLang === 'kn' ? 'ಉಪಾಹಾರ' : 'Breakfast'}: {b.breakfast || 0}</span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '5px', fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                      <span>{currentLang === 'kn' ? 'ಉಪಾಹಾರ' : 'Breakfast'}: <strong style={{ color: 'var(--text-main)' }}>{b.breakfast || 0}</strong></span>
                       <span>•</span>
-                      <span>{currentLang === 'kn' ? 'ಮಧ್ಯಾಹ್ನ' : 'Lunch'}: {b.lunch || 0}</span>
+                      <span>{currentLang === 'kn' ? 'ಮಧ್ಯಾಹ್ನ' : 'Lunch'}: <strong style={{ color: 'var(--text-main)' }}>{b.lunch || 0}</strong></span>
                       <span>•</span>
-                      <span>{currentLang === 'kn' ? 'ತಿಂಡಿ' : 'Snacks'}: {b.snacks || 0}</span>
+                      <span>{currentLang === 'kn' ? 'ತಿಂಡಿ' : 'Snacks'}: <strong style={{ color: 'var(--text-main)' }}>{b.snacks || 0}</strong></span>
                       <span>•</span>
-                      <span>{currentLang === 'kn' ? 'ರಾತ್ರಿ' : 'Dinner'}: {b.dinner || 0}</span>
+                      <span>{currentLang === 'kn' ? 'ರಾತ್ರಿ' : 'Dinner'}: <strong style={{ color: 'var(--text-main)' }}>{b.dinner || 0}</strong></span>
                     </div>
                   </div>
                 );
@@ -778,176 +1116,121 @@ export const ReportsView = () => {
       )}
 
       {/* =========================================================================
-          TAB 3: FOOD WASTAGE ANALYSIS
+          TAB 3: FOOD WASTAGE ANALYSIS (BRANCH-WISE & FOOD-WISE)
           ========================================================================= */}
       {(activeTab === 'overview' || activeTab === 'wastage') && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem', marginBottom: '1.5rem' }}>
-          {/* Top Wasted Dishes Table */}
-          <div
-            style={{
-              background: '#ffffff',
-              border: '1px solid #e2e8f0',
-              borderRadius: '16px',
-              padding: '1.5rem',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-              overflow: 'hidden',
-              boxSizing: 'border-box',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700', color: '#0f172a' }}>
-                  {currentLang === 'kn' ? 'ವ್ಯರ್ಥವಾದ ತಿನಿಸುಗಳ ವಿಶ್ಲೇಷಣೆ' : 'Top Leftover & Wasted Dishes'}
-                </h3>
-                <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                  {currentLang === 'kn' ? 'ಉಳಿಕೆಯಾದ ತಿನಿಸುಗಳು ಮತ್ತು ಕಾರಣಗಳು' : 'Recorded surplus and disposition'}
-                </span>
-              </div>
-              <Trash2 size={20} style={{ color: '#ef4444' }} />
-            </div>
-
-            {(wastagePillar.topWastedDishes || []).length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '2.5rem', background: '#f8fafc', borderRadius: '12px', border: '1px dashed #cbd5e1' }}>
-                <CheckCircle size={32} style={{ color: '#16a34a', margin: '0 auto 0.5rem' }} />
-                <div style={{ fontWeight: '700', color: '#15803d' }}>
-                  {currentLang === 'kn' ? 'ಅದ್ಭುತ! ಶೂನ್ಯ ಆಹಾರ ವ್ಯರ್ಥ' : 'Zero Food Wastage Logged!'}
-                </div>
-                <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
-                  {currentLang === 'kn' ? 'ಈ ಅವಧಿಯಲ್ಲಿ ಅಡುಗೆಮನೆಯಿಂದ ಯಾವುದೇ ಆಹಾರ ವ್ಯರ್ಥವಾಗಿಲ್ಲ.' : 'All prepared food was successfully consumed or distributed without surplus.'}
-                </p>
-              </div>
-            ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table className="data-table" style={{ fontSize: '0.82rem' }}>
-                  <thead>
-                    <tr>
-                      <th>{currentLang === 'kn' ? 'ಖಾದ್ಯದ ಹೆಸರು' : 'Dish'}</th>
-                      <th>{currentLang === 'kn' ? 'ವಿಭಾಗ' : 'Category'}</th>
-                      <th>{currentLang === 'kn' ? 'ವ್ಯರ್ಥ ಪ್ರಮಾಣ' : 'Quantity'}</th>
-                      <th>{currentLang === 'kn' ? 'ಕಾರಣ / ವಿಲೇವಾರಿ' : 'Reason / Disposition'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(wastagePillar.topWastedDishes || []).map((dish, di) => (
-                      <tr key={di}>
-                        <td style={{ fontWeight: '700', color: '#1e293b' }}>
-                          {currentLang === 'kn' && dish.dishNameKn ? dish.dishNameKn : dish.dishName}
-                        </td>
-                        <td>
-                          <span className="category-pill">{dish.category}</span>
-                        </td>
-                        <td style={{ fontWeight: '700', color: '#dc2626' }}>
-                          {dish.quantity} {dish.unit}
-                        </td>
-                        <td style={{ color: '#64748b', fontSize: '0.78rem' }}>
-                          {dish.reasons || '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Wastage by Reason Distribution */}
-          <div
-            style={{
-              background: '#ffffff',
-              border: '1px solid #e2e8f0',
-              borderRadius: '16px',
-              padding: '1.5rem',
-              boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-              overflow: 'hidden',
-              boxSizing: 'border-box',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700', color: '#0f172a' }}>
-                  {currentLang === 'kn' ? 'ಆಹಾರ ವ್ಯರ್ಥದ ಪ್ರಮುಖ ಕಾರಣಗಳು' : 'Wastage by Reason / Disposal'}
-                </h3>
-                <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                  {currentLang === 'kn' ? 'ಉಳಿಕೆಗೆ ಕಾರಣಗಳ ಪರಿಶೀಲನೆ' : 'Operational factors behind food surplus'}
-                </span>
-              </div>
-            </div>
-
-            {(wastagePillar.wastageByReason || []).length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '2.5rem', color: '#94a3b8', fontSize: '0.85rem' }}>
-                {currentLang === 'kn' ? 'ಯಾವುದೇ ವ್ಯರ್ಥದ ಕಾರಣ ದಾಖಲಾಗಿಲ್ಲ' : 'No wastage reasons recorded.'}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {(wastagePillar.wastageByReason || []).map((reasonItem, ri) => (
-                  <div key={ri} style={{ padding: '8px 12px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: '600' }}>
-                      <span style={{ color: '#334155' }}>{reasonItem.reason}</span>
-                      <span style={{ color: '#dc2626' }}>{reasonItem.quantity} kg</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <WastageAnalysisSection
+          wastagePillar={wastagePillar}
+          currentLang={currentLang}
+          isFullTab={activeTab === 'wastage'}
+        />
       )}
 
       {/* Special Events Catering Summary Table in Period */}
-      {(dinersPillar.specialEvents || []).length > 0 && (
-        <div
-          style={{
-            background: '#ffffff',
-            border: '1px solid #e2e8f0',
-            borderRadius: '16px',
-            padding: '1.5rem',
-            marginBottom: '1.5rem',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-          }}
-        >
-          <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.05rem', fontWeight: '700', color: '#0f172a' }}>
-            {currentLang === 'kn' ? 'ಈ ಅವಧಿಯ ವಿಶೇಷ ಸಮಾರಂಭದ ಔತಣಕೂಟಗಳು' : 'Special Event Functions in Period'}
-          </h3>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="data-table" style={{ fontSize: '0.85rem' }}>
-              <thead>
-                <tr>
-                  <th>{currentLang === 'kn' ? 'ಸಮಾರಂಭದ ಹೆಸರು' : 'Event Name'}</th>
-                  <th>{currentLang === 'kn' ? 'ಶಾಖೆ' : 'Branch'}</th>
-                  <th>{currentLang === 'kn' ? 'ದಿನಾಂಕ & ಅವಧಿ' : 'Date & Session'}</th>
-                  <th>{currentLang === 'kn' ? 'ಜನರ ಸಂಖ್ಯೆ' : 'Headcount'}</th>
-                  <th>{currentLang === 'kn' ? 'ಖಾದ್ಯಗಳು' : 'Requested Dishes'}</th>
-                  <th>{currentLang === 'kn' ? 'ಸ್ಥಿತಿ' : 'Status'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(dinersPillar.specialEvents || []).map((ev) => (
-                  <tr key={ev.id}>
-                    <td style={{ fontWeight: '700', color: '#1e293b' }}>{ev.eventName}</td>
-                    <td>{currentLang === 'kn' && ev.branchNameKn ? ev.branchNameKn : ev.branchNameEn}</td>
-                    <td>{ev.eventDate} ({ev.mealSession})</td>
-                    <td style={{ fontWeight: '700', color: '#0f172a' }}>{ev.peopleCount} {currentLang === 'kn' ? 'ಜನರು' : 'people'}</td>
-                    <td>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                        {(ev.requestedDishes || []).map((d, di) => (
-                          <span key={di} style={{ background: '#f1f5f9', padding: '1px 8px', borderRadius: '10px', fontSize: '0.72rem' }}>
-                            {currentLang === 'kn' && d.dishNameKn ? d.dishNameKn : d.dishName}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td>
-                      <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '10px', fontWeight: '700', fontSize: '0.72rem' }}>
-                        {ev.status}
-                      </span>
-                    </td>
+      {(dinersPillar.specialEvents || []).length > 0 && (() => {
+        const SESSION_KN = {
+          Breakfast: 'ಉಪಾಹಾರ',
+          Lunch: 'ಮಧ್ಯಾಹ್ನದ ಊಟ',
+          'Evening Snacks': 'ಸಂಜೆ ತಿಂಡಿ',
+          Dinner: 'ರಾತ್ರಿ ಊಟ',
+        };
+        const STATUS_LABELS = {
+          approved: { en: 'Approved', kn: 'ಅನುಮೋದಿತ', bg: 'var(--status-instock-bg)', color: 'var(--status-instock)' },
+          stock_deducted: { en: 'Stock Deducted', kn: 'ದಾಸ್ತಾನು ಕಡಿತ', bg: 'var(--status-instock-bg)', color: 'var(--status-instock)' },
+          pending: { en: 'Pending', kn: 'ಬಾಕಿ ಇದೆ', bg: 'var(--status-lowstock-bg)', color: 'var(--status-lowstock)' },
+          rejected: { en: 'Rejected', kn: 'ತಿರಸ್ಕರಿಸಲಾಗಿದೆ', bg: 'var(--status-outofstock-bg)', color: 'var(--status-outofstock)' },
+        };
+        const EVENT_NAME_KN = {
+          'Annual Parishat Trust Review Meeting': 'ವಾರ್ಷಿಕ ಪರಿಷತ್ ಟ್ರಸ್ಟ್ ಪರಿಶೀಲನಾ ಸಭೆ',
+          'Voluntary Blood Donation Camp Refreshments': 'ಸ್ವಯಂಪ್ರೇರಿತ ರಕ್ತದಾನ ಶಿಬಿರದ ಲಘು ಉಪಾಹಾರ',
+          'Ashtanga Yoga Teacher Training Lunch': 'ಅಷ್ಟಾಂಗ ಯೋಗ ಶಿಕ್ಷಕರ ತರಬೇತಿ ಊಟ',
+          'Mudranalaya Staff Foundation Day Bhojana': 'ಮುದ್ರಣಾಲಯ ಸಿಬ್ಬಂದಿ ಸಂಸ್ಥಾಪನಾ ದಿನದ ಭೋಜನ',
+        };
+
+        return (
+          <div
+            style={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '16px',
+              padding: '1.5rem',
+              marginBottom: '1.5rem',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+            }}
+          >
+            <h3 style={{ margin: '0 0 1rem 0', fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-main)' }}>
+              {currentLang === 'kn' ? 'ಈ ಅವಧಿಯ ವಿಶೇಷ ಸಮಾರಂಭದ ಔತಣಕೂಟಗಳು' : 'Special Event Functions in Period'}
+            </h3>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="data-table" style={{ fontSize: '0.85rem' }}>
+                <thead>
+                  <tr>
+                    <th>{currentLang === 'kn' ? 'ಸಮಾರಂಭದ ಹೆಸರು' : 'Event Name'}</th>
+                    <th>{currentLang === 'kn' ? 'ಶಾಖೆ' : 'Branch'}</th>
+                    <th>{currentLang === 'kn' ? 'ದಿನಾಂಕ & ಅವಧಿ' : 'Date & Session'}</th>
+                    <th>{currentLang === 'kn' ? 'ಜನರ ಸಂಖ್ಯೆ' : 'Headcount'}</th>
+                    <th>{currentLang === 'kn' ? 'ಖಾದ್ಯಗಳು' : 'Requested Dishes'}</th>
+                    <th>{currentLang === 'kn' ? 'ಸ್ಥಿತಿ' : 'Status'}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {(dinersPillar.specialEvents || []).map((ev) => {
+                    const st = STATUS_LABELS[ev.status] || { en: ev.status, kn: ev.status, bg: 'var(--status-instock-bg)', color: 'var(--status-instock)' };
+                    const sessionText = currentLang === 'kn' ? (SESSION_KN[ev.mealSession] || ev.mealSession) : ev.mealSession;
+                    const eventTitle = currentLang === 'kn' ? (EVENT_NAME_KN[ev.eventName] || ev.eventName) : ev.eventName;
+
+                    return (
+                      <tr key={ev.id}>
+                        <td style={{ fontWeight: '700', color: 'var(--text-main)' }}>{eventTitle}</td>
+                        <td style={{ color: 'var(--text-main)' }}>{currentLang === 'kn' && ev.branchNameKn ? ev.branchNameKn : ev.branchNameEn}</td>
+                        <td style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{ev.eventDate} ({sessionText})</td>
+                        <td style={{ fontWeight: '700', color: 'var(--text-main)', whiteSpace: 'nowrap' }}>{ev.peopleCount} {currentLang === 'kn' ? 'ಜನರು' : 'people'}</td>
+                        <td>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                            {(ev.requestedDishes || []).map((d, di) => (
+                              <span
+                                key={di}
+                                style={{
+                                  background: 'var(--bg-subtle)',
+                                  border: '1px solid var(--border-color)',
+                                  color: 'var(--text-main)',
+                                  padding: '3px 9px',
+                                  borderRadius: '10px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: '500',
+                                  lineHeight: 1.4,
+                                }}
+                              >
+                                {currentLang === 'kn' && d.dishNameKn ? d.dishNameKn : d.dishName}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td>
+                          <span
+                            style={{
+                              background: st.bg,
+                              color: st.color,
+                              border: `1px solid ${st.color}`,
+                              padding: '3px 9px',
+                              borderRadius: '10px',
+                              fontWeight: '700',
+                              fontSize: '0.72rem',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {currentLang === 'kn' ? st.kn : st.en}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

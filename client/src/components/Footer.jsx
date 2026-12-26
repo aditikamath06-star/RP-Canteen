@@ -57,9 +57,12 @@ export const Footer = () => {
               {t('footer.institutionalStandards', 'Institutional Standards')}
             </h4>
             <ul style={{ listStyle: 'none', lineHeight: '1.8' }}>
-              <li>
-                <Link to="/" style={{ color: '#cbd5e1' }}>{t('nav.menu', 'Menu')}</Link>
-              </li>
+              {/* PRESERVED: Public Menu Footer Link (change false to true to re-enable) */}
+              {false && (
+                <li>
+                  <Link to="/" style={{ color: '#cbd5e1' }}>{t('nav.menu', 'Menu')}</Link>
+                </li>
+              )}
               <li>
                 <Link to="/login" style={{ color: '#cbd5e1' }}>{t('nav.staffLogin', 'Staff Login')}</Link>
               </li>

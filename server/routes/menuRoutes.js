@@ -391,8 +391,17 @@ router.patch(
   }
 );
 
+const WASTAGE_BRANCH_INFO = {
+  main_canteen: { nameEn: 'Main Canteen / General', nameKn: 'ಮುಖ್ಯ ಕ್ಯಾಂಟೀನ್ / ಸಾಮಾನ್ಯ' },
+  head_office: { nameEn: 'Head Office', nameKn: 'ಪ್ರಧಾನ ಕಚೇರಿ' },
+  mudranalaya: { nameEn: 'Mudranalaya', nameKn: 'ಮುದ್ರಣಾಲಯ' },
+  blood_bank: { nameEn: 'Blood Centre', nameKn: 'ರಕ್ತನಿಧಿ' },
+  samraksha: { nameEn: 'Samraksha', nameKn: 'ಸಂರಕ್ಷಾ' },
+  ashtanga_yoga: { nameEn: 'Ashtanga Yoga', nameKn: 'ಅಷ್ಟಾಂಗ ಯೋಗ' },
+};
+
 // @route   PATCH /api/menus/:id/items/:itemId/wastage
-// @desc    Record or update food wastage for a prepared dish (Head of Canteen only)
+// @desc    Record or update food wastage (optionally per-branch) for a prepared dish (Head of Canteen only)
 // @access  Protected (Head only)
 router.patch(
   '/:id/items/:itemId/wastage',
@@ -400,7 +409,7 @@ router.patch(
   requireHead,
   async (req, res) => {
     try {
-      const { quantity = 0, unit = 'kg', reason = '' } = req.body;
+      const { quantity = 0, unit = 'kg', reason = '', branchId, removeBranchId } = req.body;
       const menu = await Menu.findById(req.params.id);
       if (!menu) {
         return res.status(404).json({ success: false, message: 'Menu not found.' });
@@ -411,13 +420,61 @@ router.patch(
         return res.status(404).json({ success: false, message: 'Dish item not found in this menu.' });
       }
 
-      item.wastage = {
-        quantity: Math.max(0, Number(quantity) || 0),
-        unit: unit || 'kg',
-        reason: (reason || '').trim(),
-        recordedAt: new Date(),
-        recordedBy: req.user.fullName || req.user.username,
-      };
+      const recordedBy = req.user.fullName || req.user.username;
+      const now = new Date();
+      const existingEntries = Array.isArray(item.wastage?.branchEntries)
+        ? item.wastage.branchEntries.map((e) => (e.toObject ? e.toObject() : { ...e }))
+        : [];
+
+      if (removeBranchId) {
+        const filtered = existingEntries.filter((e) => e.branchId !== removeBranchId);
+        const totalQty = Number(filtered.reduce((s, e) => s + (Number(e.quantity) || 0), 0).toFixed(2));
+        const combinedReason = Array.from(new Set(filtered.map((e) => e.reason).filter(Boolean))).join(', ');
+        item.wastage = {
+          quantity: totalQty,
+          unit: filtered[0]?.unit || item.wastage?.unit || 'kg',
+          reason: combinedReason,
+          recordedAt: now,
+          recordedBy,
+          branchEntries: filtered,
+        };
+      } else if (branchId && WASTAGE_BRANCH_INFO[branchId]) {
+        const qtyNum = Math.max(0, Number(quantity) || 0);
+        const cleanReason = (reason || '').trim();
+        const bInfo = WASTAGE_BRANCH_INFO[branchId];
+        const nextEntries = existingEntries.filter((e) => e.branchId !== branchId);
+        if (qtyNum > 0) {
+          nextEntries.push({
+            branchId,
+            branchNameEn: bInfo.nameEn,
+            branchNameKn: bInfo.nameKn,
+            quantity: qtyNum,
+            unit: unit || 'kg',
+            reason: cleanReason,
+            recordedAt: now,
+            recordedBy,
+          });
+        }
+        const totalQty = Number(nextEntries.reduce((s, e) => s + (Number(e.quantity) || 0), 0).toFixed(2));
+        const combinedReason = Array.from(new Set(nextEntries.map((e) => e.reason).filter(Boolean))).join(', ');
+        item.wastage = {
+          quantity: totalQty,
+          unit: unit || nextEntries[0]?.unit || 'kg',
+          reason: combinedReason,
+          recordedAt: now,
+          recordedBy,
+          branchEntries: nextEntries,
+        };
+      } else {
+        item.wastage = {
+          quantity: Math.max(0, Number(quantity) || 0),
+          unit: unit || 'kg',
+          reason: (reason || '').trim(),
+          recordedAt: now,
+          recordedBy,
+          branchEntries: existingEntries,
+        };
+      }
 
       await menu.save();
 
@@ -429,6 +486,7 @@ router.patch(
         details: {
           dish: item.name || item.nameEn || item.nameKn,
           date: menu.date,
+          branchId: branchId || removeBranchId || 'general',
           wastage: item.wastage,
         },
       });

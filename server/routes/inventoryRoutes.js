@@ -133,6 +133,7 @@ router.post('/', authenticate, requireHead, async (req, res) => {
       brand = '',
       totalCost = 0,
       unitPrice = 0,
+      supplier = '',
       notes,
       expiryDate,
     } = req.body;
@@ -196,6 +197,9 @@ router.post('/', authenticate, requireHead, async (req, res) => {
         changeQuantity: numInitial,
         resultingQuantity: numInitial,
         unit: newItem.unit,
+        unitPrice: numUnitPrice > 0 ? numUnitPrice : null,
+        totalCost: numTotalCost > 0 ? numTotalCost : null,
+        supplier: (supplier || '').trim(),
         reason: 'Initial inventory setup / opening balance',
         performedBy: req.user._id,
         performedByName: req.user.fullName || req.user.username,
@@ -299,7 +303,15 @@ router.put('/:id', authenticate, requireHead, async (req, res) => {
 // @access  Protected (Head only)
 router.patch('/:id/stock', authenticate, requireHead, async (req, res) => {
   try {
-    const { movementType, quantity, exactResultingQuantity, reason } = req.body;
+    const {
+      movementType,
+      quantity,
+      exactResultingQuantity,
+      reason,
+      unitPrice,
+      totalCost,
+      supplier = '',
+    } = req.body;
 
     if (!movementType || !['received', 'consumed', 'discarded', 'correction'].includes(movementType)) {
       return res.status(400).json({
@@ -377,6 +389,33 @@ router.patch('/:id/stock', authenticate, requireHead, async (req, res) => {
       }
     }
 
+    // Compute optional purchase rate / cost for received movements
+    let movUnitPrice = null;
+    let movTotalCost = null;
+    const cleanSupplier = movementType === 'received' ? (supplier || '').trim() : '';
+
+    if (movementType === 'received' && changeQuantity > 0) {
+      const parsedUnit = unitPrice !== undefined && unitPrice !== '' && unitPrice !== null ? Math.max(0, Number(unitPrice)) : 0;
+      const parsedTotal = totalCost !== undefined && totalCost !== '' && totalCost !== null ? Math.max(0, Number(totalCost)) : 0;
+
+      if (parsedTotal > 0 && parsedUnit === 0) {
+        movTotalCost = Number(parsedTotal.toFixed(2));
+        movUnitPrice = Number((parsedTotal / changeQuantity).toFixed(2));
+      } else if (parsedUnit > 0 && parsedTotal === 0) {
+        movUnitPrice = Number(parsedUnit.toFixed(2));
+        movTotalCost = Number((parsedUnit * changeQuantity).toFixed(2));
+      } else if (parsedUnit > 0 && parsedTotal > 0) {
+        movUnitPrice = Number(parsedUnit.toFixed(2));
+        movTotalCost = Number(parsedTotal.toFixed(2));
+      }
+
+      // Keep inventory's latest unitPrice & totalCost up-to-date when a new purchase rate is entered
+      if (movUnitPrice !== null && movUnitPrice > 0) {
+        item.unitPrice = movUnitPrice;
+        item.totalCost = movTotalCost;
+      }
+    }
+
     // Update inventory quantity
     item.currentQuantity = resultingQuantity;
     await item.save();
@@ -390,6 +429,9 @@ router.patch('/:id/stock', authenticate, requireHead, async (req, res) => {
       changeQuantity,
       resultingQuantity,
       unit: item.unit,
+      unitPrice: movUnitPrice,
+      totalCost: movTotalCost,
+      supplier: cleanSupplier,
       reason: reason.trim(),
       performedBy: req.user._id,
       performedByName: req.user.fullName || req.user.username,
@@ -409,6 +451,9 @@ router.patch('/:id/stock', authenticate, requireHead, async (req, res) => {
         changeQuantity,
         resultingQuantity,
         unit: item.unit,
+        unitPrice: movUnitPrice,
+        totalCost: movTotalCost,
+        supplier: cleanSupplier || undefined,
         reason: reason.trim(),
       },
     });

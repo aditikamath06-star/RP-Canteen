@@ -369,6 +369,15 @@ export const api = {
     return handleResponse(res);
   },
 
+  async logBranchActualDiners(data) {
+    const res = await fetch(`${API_BASE}/branch-orders/log-diners`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(data),
+    });
+    return handleResponse(res);
+  },
+
   // Reports & Analytics (Head only)
   async getReportAnalytics(params = {}) {
     const query = new URLSearchParams(params).toString();
@@ -382,5 +391,32 @@ export const api = {
     const token = localStorage.getItem('rp_canteen_token') || localStorage.getItem('token') || '';
     const query = new URLSearchParams({ ...params, ...(token ? { token } : {}) }).toString();
     return `${API_BASE}/reports/export-csv?${query}`;
+  },
+
+  async getRateAnalysis(params = {}) {
+    const query = new URLSearchParams(params).toString();
+    const res = await fetch(`${API_BASE}/reports/rate-analysis?${query}`, {
+      headers: getAuthHeaders(),
+    });
+    return handleResponse(res);
+  },
+
+  getRateAnalysisCsvDownloadUrl(params = {}) {
+    const query = new URLSearchParams(params).toString();
+    return `${API_BASE}/reports/rate-analysis/export-csv?${query}`;
+  },
+
+  async getItemRateHistory(itemId) {
+    const res = await fetch(`${API_BASE}/reports/rate-history/${itemId}`, {
+      headers: getAuthHeaders(),
+    });
+    return handleResponse(res);
+  },
+
+  async getSuppliersList() {
+    const res = await fetch(`${API_BASE}/reports/suppliers`, {
+      headers: getAuthHeaders(),
+    });
+    return handleResponse(res);
   },
 };

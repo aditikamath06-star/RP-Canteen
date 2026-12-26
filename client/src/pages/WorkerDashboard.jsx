@@ -780,7 +780,7 @@ export const WorkerDashboard = () => {
                   <thead>
                     <tr>
                       <th>Order</th>
-                      <th>{t('home.heroTitle', 'Dish Name')}</th>
+                      <th>{currentLang === 'kn' ? 'ಖಾದ್ಯದ ಹೆಸರು' : 'Dish Name'}</th>
                       <th>{t('worker.colCategory', 'Category')}</th>
                       <th>{t('worker.colStatus', 'Status')}</th>
                       <th>{t('worker.colWastage', 'Food Wastage')}</th>
