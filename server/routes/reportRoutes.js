@@ -167,6 +167,7 @@ router.get('/analytics', authenticate, requireHead, async (req, res) => {
       blood_bank: { name: 'Blood Bank', nameKn: 'ರಕ್ತನಿಧಿ', breakfast: 0, lunch: 0, snacks: 0, dinner: 0, total: 0 },
       samraksha: { name: 'Samraksha', nameKn: 'ಸಂರಕ್ಷಾ', breakfast: 0, lunch: 0, snacks: 0, dinner: 0, total: 0 },
       ashtanga_yoga: { name: 'Ashtanga Yoga', nameKn: 'ಅಷ್ಟಾಂಗ ಯೋಗ', breakfast: 0, lunch: 0, snacks: 0, dinner: 0, total: 0 },
+      main_canteen: { name: 'Main Canteen / Walk-in', nameKn: 'ಮುಖ್ಯ ಕ್ಯಾಂಟೀನ್ / ನೇರ', breakfast: 0, lunch: 0, snacks: 0, dinner: 0, total: 0 },
     };
 
     // Build day-by-day time series map using local YYYY-MM-DD (avoids IST/UTC off-by-1)
@@ -290,26 +291,33 @@ router.get('/analytics', authenticate, requireHead, async (req, res) => {
     };
 
     let totalWastageQuantity = 0;
+    const totalWastageByUnit = {};
+    const addUnitQty = (targetObj, u, q) => {
+      const unitKey = (u || 'kg').trim().toLowerCase();
+      targetObj[unitKey] = Number(((targetObj[unitKey] || 0) + q).toFixed(2));
+    };
+
     const dishWastageMap = new Map();
     const branchWastageMap = {};
     Object.values(WASTAGE_BRANCH_DEFAULTS).forEach((b) => {
       branchWastageMap[b.branchId] = {
         ...b,
         totalQuantity: 0,
+        unitTotals: {},
         sharePercent: 0,
         entriesCount: 0,
-        dishesMap: new Map(),
+        dishesMap: new Map(), // dishName -> { total, unitTotals }
         reasonsMap: {},
       };
     });
-    const wastageReasonsMap = {};
+    const wastageReasonsMap = {}; // reason -> { total, unitTotals }
     const wastageAuditRecords = [];
 
     const recordWasteSlice = (menuDate, dish, entry) => {
       const qty = Number(entry.quantity) || 0;
       if (qty <= 0) return;
 
-      const unit = entry.unit || 'kg';
+      const unit = (entry.unit || 'kg').trim().toLowerCase();
       const reason = (entry.reason || '').trim() || 'Surplus / Excess Preparation';
       const bId = WASTAGE_BRANCH_DEFAULTS[entry.branchId] ? entry.branchId : 'main_canteen';
       const bInfo = WASTAGE_BRANCH_DEFAULTS[bId];
@@ -317,22 +325,41 @@ router.get('/analytics', authenticate, requireHead, async (req, res) => {
       const dNameKn = dish.nameKn || '';
 
       totalWastageQuantity += qty;
-      wastageReasonsMap[reason] = (wastageReasonsMap[reason] || 0) + qty;
+      addUnitQty(totalWastageByUnit, unit, qty);
+
+      if (!wastageReasonsMap[reason]) {
+        wastageReasonsMap[reason] = { total: 0, unitTotals: {} };
+      }
+      wastageReasonsMap[reason].total = Number((wastageReasonsMap[reason].total + qty).toFixed(2));
+      addUnitQty(wastageReasonsMap[reason].unitTotals, unit, qty);
 
       // Aggregate by branch
       const bTarget = branchWastageMap[bId];
       bTarget.totalQuantity = Number((bTarget.totalQuantity + qty).toFixed(2));
+      addUnitQty(bTarget.unitTotals, unit, qty);
       bTarget.entriesCount += 1;
-      bTarget.dishesMap.set(dName, Number(((bTarget.dishesMap.get(dName) || 0) + qty).toFixed(2)));
-      bTarget.reasonsMap[reason] = Number(((bTarget.reasonsMap[reason] || 0) + qty).toFixed(2));
 
-      // Aggregate by dish (with per-branch map)
+      if (!bTarget.dishesMap.has(dName)) {
+        bTarget.dishesMap.set(dName, { total: 0, unitTotals: {} });
+      }
+      const bDishRec = bTarget.dishesMap.get(dName);
+      bDishRec.total = Number((bDishRec.total + qty).toFixed(2));
+      addUnitQty(bDishRec.unitTotals, unit, qty);
+
+      if (!bTarget.reasonsMap[reason]) {
+        bTarget.reasonsMap[reason] = { total: 0, unitTotals: {} };
+      }
+      bTarget.reasonsMap[reason].total = Number((bTarget.reasonsMap[reason].total + qty).toFixed(2));
+      addUnitQty(bTarget.reasonsMap[reason].unitTotals, unit, qty);
+
+      // Aggregate by dish (with per-branch map & unit totals)
       if (!dishWastageMap.has(dName)) {
         dishWastageMap.set(dName, {
           dishName: dName,
           dishNameKn: dNameKn,
           category: dish.category,
           quantity: 0,
+          unitTotals: {},
           sharePercent: 0,
           unit,
           occurrences: 0,
@@ -342,12 +369,14 @@ router.get('/analytics', authenticate, requireHead, async (req, res) => {
       }
       const dw = dishWastageMap.get(dName);
       dw.quantity = Number((dw.quantity + qty).toFixed(2));
+      addUnitQty(dw.unitTotals, unit, qty);
       dw.occurrences += 1;
       dw.reasons.add(reason);
       if (!dw.branchMap[bId]) {
-        dw.branchMap[bId] = { ...bInfo, quantity: 0, unit };
+        dw.branchMap[bId] = { ...bInfo, quantity: 0, unitTotals: {}, unit };
       }
       dw.branchMap[bId].quantity = Number((dw.branchMap[bId].quantity + qty).toFixed(2));
+      addUnitQty(dw.branchMap[bId].unitTotals, unit, qty);
 
       wastageAuditRecords.push({
         date: menuDate,
@@ -394,8 +423,9 @@ router.get('/analytics', authenticate, requireHead, async (req, res) => {
         dishNameKn: d.dishNameKn,
         category: d.category,
         quantity: d.quantity,
+        unitTotals: d.unitTotals,
         sharePercent: totalWasteRounded > 0 ? Number(((d.quantity / totalWasteRounded) * 100).toFixed(1)) : 0,
-        unit: d.unit,
+        unit: Object.keys(d.unitTotals).length === 1 ? Object.keys(d.unitTotals)[0] : d.unit,
         occurrences: d.occurrences,
         reasons: Array.from(d.reasons).join(', '),
         byBranch: Object.values(d.branchMap).sort((a, b) => b.quantity - a.quantity),
@@ -404,18 +434,19 @@ router.get('/analytics', authenticate, requireHead, async (req, res) => {
 
     const wastageByBranch = Object.values(branchWastageMap)
       .map((b) => {
-        const topDishEntry = Array.from(b.dishesMap.entries()).sort((a, c) => c[1] - a[1])[0] || null;
-        const topReasonEntry = Object.entries(b.reasonsMap).sort((a, c) => c[1] - a[1])[0] || null;
+        const topDishEntry = Array.from(b.dishesMap.entries()).sort((a, c) => c[1].total - a[1].total)[0] || null;
+        const topReasonEntry = Object.entries(b.reasonsMap).sort((a, c) => c[1].total - a[1].total)[0] || null;
         return {
           branchId: b.branchId,
           branchNameEn: b.branchNameEn,
           branchNameKn: b.branchNameKn,
           totalQuantity: Number(b.totalQuantity.toFixed(2)),
+          unitTotals: b.unitTotals,
           sharePercent: totalWasteRounded > 0 ? Number(((b.totalQuantity / totalWasteRounded) * 100).toFixed(1)) : 0,
           entriesCount: b.entriesCount,
           dishesCount: b.dishesMap.size,
-          topDish: topDishEntry ? { name: topDishEntry[0], quantity: topDishEntry[1] } : null,
-          topReason: topReasonEntry ? { reason: topReasonEntry[0], quantity: topReasonEntry[1] } : null,
+          topDish: topDishEntry ? { name: topDishEntry[0], quantity: topDishEntry[1].total, unitTotals: topDishEntry[1].unitTotals } : null,
+          topReason: topReasonEntry ? { reason: topReasonEntry[0], quantity: topReasonEntry[1].total, unitTotals: topReasonEntry[1].unitTotals } : null,
         };
       })
       .sort((a, b) => b.totalQuantity - a.totalQuantity);
@@ -423,8 +454,9 @@ router.get('/analytics', authenticate, requireHead, async (req, res) => {
     const wastageByReason = Object.keys(wastageReasonsMap)
       .map((r) => ({
         reason: r,
-        quantity: Number(wastageReasonsMap[r].toFixed(2)),
-        sharePercent: totalWasteRounded > 0 ? Number(((wastageReasonsMap[r] / totalWasteRounded) * 100).toFixed(1)) : 0,
+        quantity: Number(wastageReasonsMap[r].total.toFixed(2)),
+        unitTotals: wastageReasonsMap[r].unitTotals,
+        sharePercent: totalWasteRounded > 0 ? Number(((wastageReasonsMap[r].total / totalWasteRounded) * 100).toFixed(1)) : 0,
       }))
       .sort((a, b) => b.quantity - a.quantity);
 
@@ -460,6 +492,7 @@ router.get('/analytics', authenticate, requireHead, async (req, res) => {
       },
       wastagePillar: {
         totalWastageQuantity: totalWasteRounded,
+        totalWastageByUnit,
         wastageByBranch,
         topWastedDishes,
         wastageByReason,
@@ -512,6 +545,7 @@ router.get('/export-csv', authenticate, requireHead, async (req, res) => {
       blood_bank: { name: 'Blood Bank', total: 0, b: 0, l: 0, s: 0, d: 0 },
       samraksha: { name: 'Samraksha', total: 0, b: 0, l: 0, s: 0, d: 0 },
       ashtanga_yoga: { name: 'Ashtanga Yoga', total: 0, b: 0, l: 0, s: 0, d: 0 },
+      main_canteen: { name: 'Main Canteen / Walk-in', total: 0, b: 0, l: 0, s: 0, d: 0 },
     };
 
     branchOrders.forEach((bo) => {

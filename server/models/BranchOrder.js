@@ -30,7 +30,7 @@ const branchOrderSchema = new mongoose.Schema(
     branchId: {
       type: String,
       required: [true, 'Branch ID is required'],
-      enum: ['head_office', 'mudranalaya', 'blood_bank', 'samraksha', 'ashtanga_yoga'],
+      enum: ['head_office', 'mudranalaya', 'blood_bank', 'samraksha', 'ashtanga_yoga', 'main_canteen'],
       index: true,
     },
     branchNameEn: {

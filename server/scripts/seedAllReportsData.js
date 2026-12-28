@@ -330,7 +330,7 @@ async function seedAllReports() {
       branchNameEn: 'Rashtrotthana Mudranalaya',
       branchNameKn: 'ಮುದ್ರಣಾಲಯ',
       orderType: 'special_event',
-      status: 'stock_deducted',
+      status: 'approved',
       specialEvent: {
         eventName: sampleEventNames[3],
         eventDate: toDateStr(getPastDate(now, 24)),
@@ -342,7 +342,7 @@ async function seedAllReports() {
         ],
       },
       createdBy: headUser._id,
-      approvalDetails: { approvedBy: headUser._id, approvedAt: getPastDate(now, 25), deductedAt: getPastDate(now, 24) },
+      approvalDetails: { approvedBy: headUser._id, approvedAt: getPastDate(now, 25) },
     },
   ];
   await BranchOrder.insertMany(specialEvents);

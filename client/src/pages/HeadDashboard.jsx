@@ -1344,6 +1344,7 @@ export const HeadDashboard = () => {
   // -------------------------------------------------------------------------
   const [branchOrdersData, setBranchOrdersData] = useState({
     recurringOrders: [],
+    walkInOrder: null,
     specialOrders: [],
     todaySummary: {},
   });
@@ -1365,7 +1366,9 @@ export const HeadDashboard = () => {
   });
 
   const getLoggedCountsForBranchDate = (branchId, dateStr) => {
-    const ord = (branchOrdersData.recurringOrders || []).find((o) => o.branchId === branchId);
+    const ord = branchId === 'main_canteen'
+      ? branchOrdersData.walkInOrder
+      : (branchOrdersData.recurringOrders || []).find((o) => o.branchId === branchId);
     const history = (ord?.dailyRecurring?.deductionsHistory || []).filter((h) => h.date === dateStr);
     const result = { breakfastCount: '', lunchCount: '', snacksCount: '', dinnerCount: '' };
     history.forEach((h) => {
@@ -1378,20 +1381,23 @@ export const HeadDashboard = () => {
     return result;
   };
 
-  const openLogDinersModal = (order = null) => {
+  const openLogDinersModal = (order = null, forceBranchId = null) => {
     const todayStr = new Date().toISOString().split('T')[0];
-    const bId = order?.branchId || branchOrdersData.recurringOrders?.[0]?.branchId || 'head_office';
+    const bId = forceBranchId || order?.branchId || branchOrdersData.recurringOrders?.[0]?.branchId || 'head_office';
+    const isWalkIn = bId === 'main_canteen';
     const existing = getLoggedCountsForBranchDate(bId, todayStr);
     const hasExisting = existing.breakfastCount !== '' || existing.lunchCount !== '' || existing.snacksCount !== '' || existing.dinnerCount !== '';
-    const dr = order?.dailyRecurring || (branchOrdersData.recurringOrders || []).find((o) => o.branchId === bId)?.dailyRecurring || {};
+    const dr = isWalkIn
+      ? {}
+      : (order?.dailyRecurring || (branchOrdersData.recurringOrders || []).find((o) => o.branchId === bId)?.dailyRecurring || {});
 
     setLogDinersForm({
       branchId: bId,
       date: todayStr,
-      breakfastCount: hasExisting ? existing.breakfastCount : String(dr.breakfastCount || 0),
-      lunchCount: hasExisting ? existing.lunchCount : String(dr.lunchCount || 0),
-      snacksCount: hasExisting ? existing.snacksCount : String(dr.snacksCount || 0),
-      dinnerCount: hasExisting ? existing.dinnerCount : String(dr.dinnerCount || 0),
+      breakfastCount: hasExisting ? existing.breakfastCount : (isWalkIn ? '0' : String(dr.breakfastCount || 0)),
+      lunchCount: hasExisting ? existing.lunchCount : (isWalkIn ? '0' : String(dr.lunchCount || 0)),
+      snacksCount: hasExisting ? existing.snacksCount : (isWalkIn ? '0' : String(dr.snacksCount || 0)),
+      dinnerCount: hasExisting ? existing.dinnerCount : (isWalkIn ? '0' : String(dr.dinnerCount || 0)),
     });
     setIsLogDinersModalOpen(true);
   };
@@ -1432,29 +1438,38 @@ export const HeadDashboard = () => {
     }
   };
 
-  const loadBranchOrders = async () => {
+  const loadBranchOrders = async (silent = false) => {
     setBranchOrdersLoading(true);
     try {
       const res = await api.getAllBranchOrders();
       if (res.success) {
         setBranchOrdersData({
           recurringOrders: res.recurringOrders || [],
+          walkInOrder: res.walkInOrder || null,
           specialOrders: res.specialOrders || [],
           todaySummary: res.todaySummary || {},
         });
       }
     } catch (err) {
-      showNotification(err.message, true);
+      if (silent !== true) showNotification(err.message, true);
     } finally {
       setBranchOrdersLoading(false);
     }
   };
 
   useEffect(() => {
+    loadBranchOrders(true);
+  }, []);
+
+  useEffect(() => {
     if (activeTab === 'branches') {
       loadBranchOrders();
     }
   }, [activeTab]);
+
+  const pendingSpecialOrdersCount = (branchOrdersData.specialOrders || []).filter(
+    (o) => o.status === 'pending'
+  ).length;
 
   const handleExecuteBranchDailyDeduct = async () => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -1665,7 +1680,7 @@ export const HeadDashboard = () => {
           </div>
 
           {/* Navigation Tabs */}
-          <div className="dashboard-tabs">
+          <div className="dashboard-tabs" style={{ alignItems: 'flex-end' }}>
             <button
               type="button"
               className={`dashboard-tab-btn ${activeTab === 'inventory' ? 'active' : ''}`}
@@ -1689,13 +1704,42 @@ export const HeadDashboard = () => {
               <CookingPot size={16} /> {t('head.tabRecipes', 'Food Prep & Recipes')}
             </button>
             */}
-            <button
-              type="button"
-              className={`dashboard-tab-btn ${activeTab === 'branches' ? 'active' : ''}`}
-              onClick={() => setActiveTab('branches')}
-            >
-              <Building2 size={16} /> {t('head.tabBranches', 'Branch Indents & Orders')}
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
+              {pendingSpecialOrdersCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('branches');
+                    setEventFilterStatus('pending');
+                  }}
+                  style={{
+                    background: 'var(--status-lowstock-bg, #fef3c7)',
+                    color: 'var(--status-lowstock, #b45309)',
+                    border: '1px solid var(--status-lowstock, #fde68a)',
+                    borderRadius: '999px',
+                    padding: '1px 8px',
+                    fontSize: '0.68rem',
+                    fontWeight: '700',
+                    lineHeight: 1.35,
+                    marginBottom: '3px',
+                    whiteSpace: 'nowrap',
+                    cursor: 'pointer',
+                  }}
+                  title={currentLang === 'kn' ? 'ಹೊಸ ವಿಶೇಷ ಸಮಾರಂಭದ ಬೇಡಿಕೆಗಳನ್ನು ವೀಕ್ಷಿಸಿ' : 'View pending special event orders'}
+                >
+                  {currentLang === 'kn'
+                    ? `${pendingSpecialOrdersCount} ಹೊಸ ಬೇಡಿಕೆ`
+                    : `${pendingSpecialOrdersCount} new ${pendingSpecialOrdersCount === 1 ? 'order' : 'orders'}`}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`dashboard-tab-btn ${activeTab === 'branches' ? 'active' : ''}`}
+                onClick={() => setActiveTab('branches')}
+              >
+                <Building2 size={16} /> {t('head.tabBranches', 'Branch Indents & Orders')}
+              </button>
+            </div>
             <button
               type="button"
               className={`dashboard-tab-btn ${activeTab === 'menus' ? 'active' : ''}`}
@@ -2450,8 +2494,8 @@ export const HeadDashboard = () => {
                   </h2>
                   <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                     {currentLang === 'kn'
-                      ? 'ಪ್ರಧಾನ ಕಚೇರಿ, ಮುದ್ರಣಾಲಯ, ರಕ್ತನಿಧಿ, ಸಂರಕ್ಷಾ ಮತ್ತು ಅಷ್ಟಾಂಗ ಯೋಗ ಶಾಖೆಗಳ ಕೇಂದ್ರೀಕೃತ ಊಟದ ಬೇಡಿಕೆಗಳು ಹಾಗೂ ಸ್ವಯಂಚಾಲಿತ ದಾಸ್ತಾನು ಕಡಿತ.'
-                      : 'Central food requirements from Head Office, Mudranalaya, Blood Bank, Samraksha & Ashtanga Yoga with automated stock deduction.'}
+                      ? 'ಪ್ರಧಾನ ಕಚೇರಿ, ಮುದ್ರಣಾಲಯ, ರಕ್ತನಿಧಿ, ಸಂರಕ್ಷಾ ಮತ್ತು ಅಷ್ಟಾಂಗ ಯೋಗ ಶಾಖೆಗಳ ಕೇಂದ್ರೀಕೃತ ಊಟದ ಬೇಡಿಕೆಗಳು.'
+                      : 'Central food requirements from Head Office, Mudranalaya, Blood Bank, Samraksha & Ashtanga Yoga.'}
                   </p>
                 </div>
               </div>
@@ -2483,44 +2527,53 @@ export const HeadDashboard = () => {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
                 gap: '1rem',
                 marginBottom: '1.5rem',
               }}
             >
               <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1rem', textAlign: 'center' }}>
-                <div style={{ color: '#f59e0b', fontSize: '0.8rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
-                  🌅 Today's Breakfast Total
+                <div style={{ color: '#f59e0b', fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
+                  🌅 {currentLang === 'kn' ? 'ಇಂದಿನ ಉಪಾಹಾರ' : "Today's Breakfast Total"}
                 </div>
-                <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-main)' }}>
-                  {branchOrdersData.todaySummary?.breakfastTotal || 0} <span style={{ fontSize: '0.85rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>people</span>
-                </div>
-              </div>
-
-              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1rem', textAlign: 'center' }}>
-                <div style={{ color: 'var(--status-instock)', fontSize: '0.8rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
-                  🍛 Today's Lunch Total
-                </div>
-                <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-main)' }}>
-                  {branchOrdersData.todaySummary?.lunchTotal || 0} <span style={{ fontSize: '0.85rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>people</span>
+                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                  {branchOrdersData.todaySummary?.breakfastTotal || 0} <span style={{ fontSize: '0.82rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>{currentLang === 'kn' ? 'ಜನರು' : 'people'}</span>
                 </div>
               </div>
 
               <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1rem', textAlign: 'center' }}>
-                <div style={{ color: '#a855f7', fontSize: '0.8rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
-                  ☕ Today's Evening Snacks
+                <div style={{ color: 'var(--status-instock)', fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
+                  🍛 {currentLang === 'kn' ? 'ಇಂದಿನ ಮಧ್ಯಾಹ್ನದ ಊಟ' : "Today's Lunch Total"}
                 </div>
-                <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-main)' }}>
-                  {branchOrdersData.todaySummary?.snacksTotal || 0} <span style={{ fontSize: '0.85rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>people</span>
+                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                  {branchOrdersData.todaySummary?.lunchTotal || 0} <span style={{ fontSize: '0.82rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>{currentLang === 'kn' ? 'ಜನರು' : 'people'}</span>
                 </div>
               </div>
 
               <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1rem', textAlign: 'center' }}>
-                <div style={{ color: '#38bdf8', fontSize: '0.8rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
-                  🏢 Active Branch Units
+                <div style={{ color: '#a855f7', fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
+                  ☕ {currentLang === 'kn' ? 'ಇಂದಿನ ಸಂಜೆ ತಿಂಡಿ' : "Today's Evening Snacks"}
                 </div>
-                <div style={{ fontSize: '1.8rem', fontWeight: '800', color: 'var(--text-main)' }}>
-                  {branchOrdersData.todaySummary?.activeBranchesCount || 0} / {(branchOrdersData.recurringOrders || []).length || 5} <span style={{ fontSize: '0.85rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>units</span>
+                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                  {branchOrdersData.todaySummary?.snacksTotal || 0} <span style={{ fontSize: '0.82rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>{currentLang === 'kn' ? 'ಜನರು' : 'people'}</span>
+                </div>
+              </div>
+
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1rem', textAlign: 'center' }}>
+                <div style={{ color: '#6366f1', fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
+                  🌙 {currentLang === 'kn' ? 'ಇಂದಿನ ರಾತ್ರಿ ಊಟ' : "Today's Dinner Total"}
+                </div>
+                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                  {branchOrdersData.todaySummary?.dinnerTotal || 0} <span style={{ fontSize: '0.82rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>{currentLang === 'kn' ? 'ಜನರು' : 'people'}</span>
+                </div>
+              </div>
+
+              <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '1rem', textAlign: 'center' }}>
+                <div style={{ color: '#38bdf8', fontSize: '0.78rem', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px' }}>
+                  🏢 {currentLang === 'kn' ? 'ಸಕ್ರಿಯ ಶಾಖೆಗಳು' : 'Active Branch Units'}
+                </div>
+                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                  {branchOrdersData.todaySummary?.activeBranchesCount || 0} / {(branchOrdersData.recurringOrders || []).length || 5} <span style={{ fontSize: '0.82rem', fontWeight: 'normal', color: 'var(--text-secondary)' }}>{currentLang === 'kn' ? 'ಘಟಕಗಳು' : 'units'}</span>
                 </div>
               </div>
             </div>
@@ -2708,6 +2761,71 @@ export const HeadDashboard = () => {
               </div>
             </div>
 
+            {/* Direct Canteen / Walk-in Diners Card (non-branch visitors) */}
+            {(() => {
+              const todayStr = new Date().toISOString().split('T')[0];
+              const walkInToday = (branchOrdersData.walkInOrder?.dailyRecurring?.deductionsHistory || []).filter(
+                (h) => h.date === todayStr
+              );
+              return (
+                <div
+                  style={{
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-color)',
+                    borderLeft: '4px solid #8b5cf6',
+                    borderRadius: '14px',
+                    padding: '1rem 1.35rem',
+                    marginBottom: '1.5rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '0.85rem',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: '700', color: 'var(--text-main)', fontSize: '0.96rem' }}>
+                      {currentLang === 'kn' ? 'ಮುಖ್ಯ ಕ್ಯಾಂಟೀನ್ / ನೇರ (ಶಾಖೇತರ) ಊಟದವರು' : 'Direct Canteen / Walk-in Diners (Non-Branch)'}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                      {walkInToday.length > 0 ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', marginTop: '4px' }}>
+                          {walkInToday.map((td, tdi) => (
+                            <span
+                              key={tdi}
+                              style={{
+                                background: 'rgba(139, 92, 246, 0.14)',
+                                color: '#8b5cf6',
+                                border: '1px solid rgba(139, 92, 246, 0.35)',
+                                fontSize: '0.72rem',
+                                padding: '2px 8px',
+                                borderRadius: '8px',
+                                fontWeight: '700',
+                              }}
+                            >
+                              ✓ {td.mealSession} ({td.peopleCount}p)
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        currentLang === 'kn'
+                          ? 'ಇಂದು ನೇರವಾಗಿ ಕ್ಯಾಂಟೀನ್‌ನಲ್ಲಿ ಊಟ ಮಾಡಿದವರ ಸಂಖ್ಯೆ ಇನ್ನೂ ದಾಖಲಾಗಿಲ್ಲ.'
+                          : 'No walk-in / direct canteen diners logged for today yet.'
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ borderColor: '#8b5cf6', color: '#8b5cf6', fontWeight: '700', whiteSpace: 'nowrap' }}
+                    onClick={() => openLogDinersModal(null, 'main_canteen')}
+                  >
+                    {currentLang === 'kn' ? '+ ನೇರ ಊಟ ದಾಖಲಿಸಿ' : '+ Log Walk-in Diners'}
+                  </button>
+                </div>
+              );
+            })()}
+
             {/* Table 2: Special Occasion / Function Requests Queue */}
             <div
               style={{
@@ -2721,26 +2839,45 @@ export const HeadDashboard = () => {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '700', color: 'var(--text-main)' }}>
-                    Special Function & Event Requests (ವಿಶೇಷ ಸಮಾರಂಭದ ಬೇಡಿಕೆಗಳು)
+                    {currentLang === 'kn' ? 'ವಿಶೇಷ ಸಮಾರಂಭದ ಬೇಡಿಕೆಗಳು' : 'Special Function & Event Requests'}
                   </h3>
                   <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                    Review branch event requests, check recipe stock feasibility, and approve with auto-deduction.
+                    {currentLang === 'kn'
+                      ? 'ಶಾಖೆಯ ಸಮಾರಂಭದ ಬೇಡಿಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಅನುಮೋದಿಸಿ ಅಥವಾ ತಿರಸ್ಕರಿಸಿ (ದಾಸ್ತಾನು ಕಡಿತ ಹಸ್ತಚಾಲಿತವಾಗಿದೆ).'
+                      : 'Review branch event requests and approve or reject orders (stock is deducted manually).'}
                   </p>
                 </div>
 
-                {/* Filter Pills */}
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  {['all', 'pending', 'stock_deducted', 'rejected'].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      className={`btn btn-sm ${eventFilterStatus === st ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ fontSize: '0.75rem', padding: '3px 10px', textTransform: 'capitalize' }}
-                      onClick={() => setEventFilterStatus(st)}
-                    >
-                      {st === 'stock_deducted' ? 'Deducted' : st}
-                    </button>
-                  ))}
+                {/* Filter Pills (shows legacy 'Deducted' pill only if any old stock_deducted records exist) */}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  {[
+                    'all',
+                    'pending',
+                    'approved',
+                    ...((branchOrdersData.specialOrders || []).some((o) => o.status === 'stock_deducted')
+                      ? ['stock_deducted']
+                      : []),
+                    'rejected',
+                  ].map((st) => {
+                    const labels = {
+                      all: currentLang === 'kn' ? 'ಎಲ್ಲಾ' : 'All',
+                      pending: currentLang === 'kn' ? 'ಬಾಕಿ' : 'Pending',
+                      approved: currentLang === 'kn' ? 'ಅನುಮೋದಿತ' : 'Approved',
+                      stock_deducted: currentLang === 'kn' ? 'ದಾಸ್ತಾನು ಕಡಿತ' : 'Deducted',
+                      rejected: currentLang === 'kn' ? 'ತಿರಸ್ಕರಿಸಿದ' : 'Rejected',
+                    };
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        className={`btn btn-sm ${eventFilterStatus === st ? 'btn-primary' : 'btn-secondary'}`}
+                        style={{ fontSize: '0.75rem', padding: '3px 10px' }}
+                        onClick={() => setEventFilterStatus(st)}
+                      >
+                        {labels[st] || st}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -2769,6 +2906,7 @@ export const HeadDashboard = () => {
                         .map((order) => {
                           const se = order.specialEvent || {};
                           const isPending = order.status === 'pending';
+                          const isApproved = order.status === 'approved';
                           const isDeducted = order.status === 'stock_deducted';
                           const isRejected = order.status === 'rejected';
 
@@ -2811,13 +2949,18 @@ export const HeadDashboard = () => {
                               </td>
                               <td>
                                 {isDeducted && (
-                                  <span style={{ background: '#dcfce7', color: '#15803d', padding: '3px 8px', borderRadius: '10px', fontWeight: '700', fontSize: '0.75rem' }}>
-                                    ✅ Stock Deducted
+                                  <span style={{ background: 'var(--status-instock-bg)', color: 'var(--status-instock)', border: '1px solid var(--status-instock)', padding: '3px 8px', borderRadius: '10px', fontWeight: '700', fontSize: '0.73rem', whiteSpace: 'nowrap' }}>
+                                    ✅ {currentLang === 'kn' ? 'ದಾಸ್ತಾನು ಕಡಿತ' : 'Stock Deducted'}
+                                  </span>
+                                )}
+                                {isApproved && (
+                                  <span style={{ background: 'var(--status-instock-bg)', color: 'var(--status-instock)', border: '1px solid var(--status-instock)', padding: '3px 8px', borderRadius: '10px', fontWeight: '700', fontSize: '0.73rem', whiteSpace: 'nowrap' }}>
+                                    ✅ {currentLang === 'kn' ? 'ಅನುಮೋದಿತ' : 'Approved'}
                                   </span>
                                 )}
                                 {isPending && (
-                                  <span style={{ background: '#fef3c7', color: '#b45309', padding: '3px 8px', borderRadius: '10px', fontWeight: '700', fontSize: '0.75rem' }}>
-                                    ⏳ Pending Review
+                                  <span style={{ background: 'var(--status-lowstock-bg)', color: 'var(--status-lowstock)', border: '1px solid var(--status-lowstock)', padding: '3px 8px', borderRadius: '10px', fontWeight: '700', fontSize: '0.73rem', whiteSpace: 'nowrap' }}>
+                                    ⏳ {currentLang === 'kn' ? 'ಪರಿಶೀಲನೆಯಲ್ಲಿ' : 'Pending Review'}
                                   </span>
                                 )}
                                 {isRejected && (
@@ -2856,9 +2999,13 @@ export const HeadDashboard = () => {
                                     </button>
                                   </div>
                                 )}
-                                {isDeducted && (
-                                  <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                                    {order.approvalDetails?.deductedAt ? new Date(order.approvalDetails.deductedAt).toLocaleDateString() : 'Completed'}
+                                {(isDeducted || isApproved) && (
+                                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                                    {order.approvalDetails?.deductedAt
+                                      ? new Date(order.approvalDetails.deductedAt).toLocaleDateString()
+                                      : order.approvalDetails?.approvedAt
+                                      ? new Date(order.approvalDetails.approvedAt).toLocaleDateString()
+                                      : (currentLang === 'kn' ? 'ಪೂರ್ಣಗೊಂಡಿದೆ' : 'Completed')}
                                   </span>
                                 )}
                               </td>
@@ -4917,6 +5064,9 @@ export const HeadDashboard = () => {
                     {currentLang === 'kn' && ord.branchNameKn ? ord.branchNameKn : ord.branchNameEn}
                   </option>
                 ))}
+                <option value="main_canteen">
+                  {currentLang === 'kn' ? 'ಮುಖ್ಯ ಕ್ಯಾಂಟೀನ್ / ನೇರ (ಶಾಖೇತರ)' : 'Main Canteen / Walk-in (Non-Branch)'}
+                </option>
               </select>
             </div>
 
@@ -4943,18 +5093,26 @@ export const HeadDashboard = () => {
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '8px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
               {currentLang === 'kn' ? 'ಊಟ ಮಾಡಿದವರ ಸಂಖ್ಯೆ:' : 'Actual people who ate:'}
             </span>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ fontSize: '0.74rem', padding: '3px 9px' }}
-              onClick={() => prefillStandingCountsForBranch(logDinersForm.branchId)}
-            >
-              {currentLang === 'kn' ? 'ಖಾಯಂ ಸಂಖ್ಯೆಯನ್ನು ಭರ್ತಿ ಮಾಡಿ' : 'Fill from Standing Count'}
-            </button>
+            {logDinersForm.branchId === 'main_canteen' ? (
+              <span style={{ fontSize: '0.73rem', color: '#8b5cf6', fontWeight: '600' }}>
+                {currentLang === 'kn'
+                  ? 'ನೇರ / ಶಾಖೇತರ ಊಟದವರಿಗೆ ನಿಗದಿತ ಸಂಖ್ಯೆ ಇರುವುದಿಲ್ಲ'
+                  : 'Walk-ins vary daily — enter actual headcount'}
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ fontSize: '0.74rem', padding: '3px 9px' }}
+                onClick={() => prefillStandingCountsForBranch(logDinersForm.branchId)}
+              >
+                {currentLang === 'kn' ? 'ಖಾಯಂ ಸಂಖ್ಯೆಯನ್ನು ಭರ್ತಿ ಮಾಡಿ' : 'Fill from Standing Count'}
+              </button>
+            )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '1rem' }}>

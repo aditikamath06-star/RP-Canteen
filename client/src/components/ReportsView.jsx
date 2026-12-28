@@ -382,9 +382,26 @@ export const ReportsView = () => {
             </span>
             <Trash2 size={18} style={{ color: '#ef4444' }} />
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: '800', color: '#0f172a' }}>
-            {Number(cards.totalWastageQuantity || 0).toLocaleString('en-IN')}{' '}
-            <span style={{ fontSize: '0.85rem', fontWeight: 'normal', color: '#64748b' }}>kg</span>
+          <div style={{ fontSize: Object.keys(wastagePillar.totalWastageByUnit || {}).length > 1 ? '1.18rem' : '1.75rem', fontWeight: '800', color: '#0f172a', lineHeight: 1.25 }}>
+            {(() => {
+              const unitMap = wastagePillar.totalWastageByUnit || {};
+              const entries = Object.entries(unitMap).filter(([, q]) => Number(q) > 0).sort((a, b) => a[0].localeCompare(b[0]));
+              if (entries.length === 0) {
+                return (
+                  <>
+                    {Number(cards.totalWastageQuantity || 0).toLocaleString('en-IN')}{' '}
+                    <span style={{ fontSize: '0.85rem', fontWeight: 'normal', color: '#64748b' }}>kg</span>
+                  </>
+                );
+              }
+              return entries.map(([u, q], idx) => (
+                <React.Fragment key={u}>
+                  {idx > 0 && <span style={{ fontSize: '0.95rem', color: '#64748b', fontWeight: '600' }}> + </span>}
+                  {Number(q).toLocaleString('en-IN', { maximumFractionDigits: 2 })}{' '}
+                  <span style={{ fontSize: '0.85rem', fontWeight: 'normal', color: '#64748b' }}>{u}</span>
+                </React.Fragment>
+              ));
+            })()}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
             {cards.totalWastageQuantity === 0
@@ -819,6 +836,7 @@ export const ReportsView = () => {
                         blood_bank: '#f43f5e',
                         samraksha: '#14b8a6',
                         ashtanga_yoga: '#f59e0b',
+                        main_canteen: '#8b5cf6',
                       };
 
                       return (
@@ -946,7 +964,7 @@ export const ReportsView = () => {
                   {currentLang === 'kn' ? 'ಶಾಖಾವಾರು ಊಟದ ಹಂಚಿಕೆ' : 'Branch Dining Distribution'}
                 </h3>
                 <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  {currentLang === 'kn' ? '೫ ಶಾಖೆಗಳ ಬೇಡಿಕೆ ಪ್ರಮಾಣ' : 'Meal shares across all 5 branches'}
+                  {currentLang === 'kn' ? '೫ ಶಾಖೆಗಳು & ನೇರ ಊಟದ ಪ್ರಮಾಣ' : 'Meal shares across 5 branches & walk-ins'}
                 </span>
               </div>
               <Building2 size={20} style={{ color: '#0ea5e9' }} />
@@ -957,7 +975,7 @@ export const ReportsView = () => {
               {(dinersPillar.branchBreakdown || []).map((b, i) => {
                 const totalFed = dinersPillar.totalPeopleFed || 1;
                 const pct = Math.round((b.total / totalFed) * 100) || 0;
-                const colors = ['#0ea5e9', '#a855f7', '#f43f5e', '#14b8a6', '#f59e0b'];
+                const colors = ['#0ea5e9', '#a855f7', '#f43f5e', '#14b8a6', '#f59e0b', '#8b5cf6'];
                 const color = colors[i % colors.length];
 
                 return (

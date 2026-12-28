@@ -127,6 +127,30 @@ export const BranchDashboard = () => {
     }
   };
 
+  const handleToggleActiveStatus = async () => {
+    const nextActive = !dailyForm.isActive;
+    const updatedForm = { ...dailyForm, isActive: nextActive };
+    setDailyForm(updatedForm);
+    setSavingDaily(true);
+    try {
+      const res = await api.updateBranchRecurringOrder(updatedForm);
+      if (res.success) {
+        setRecurringOrder(res.recurringOrder);
+        showNotification(
+          nextActive
+            ? (currentLang === 'kn' ? 'ದೈನಂದಿನ ಊಟದ ಬೇಡಿಕೆ ಮರುಪ್ರಾರಂಭಿಸಲಾಗಿದೆ!' : 'Daily food orders resumed! Head Dashboard updated.')
+            : (currentLang === 'kn' ? 'ದೈನಂದಿನ ಊಟದ ಬೇಡಿಕೆ ನಿಲ್ಲಿಸಲಾಗಿದೆ!' : 'Daily food orders paused! Head Dashboard updated.')
+        );
+      }
+    } catch (err) {
+      // Revert UI state if save fails
+      setDailyForm((prev) => ({ ...prev, isActive: !nextActive }));
+      showNotification(err.message || 'Failed to update branch status.', true);
+    } finally {
+      setSavingDaily(false);
+    }
+  };
+
   const adjustCount = (field, delta) => {
     setDailyForm((prev) => ({
       ...prev,
@@ -363,8 +387,8 @@ export const BranchDashboard = () => {
                   </h3>
                   <p style={{ margin: '2px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                     {currentLang === 'kn'
-                      ? 'ಕೇಂದ್ರ ಕ್ಯಾಂಟೀನ್‌ನಿಂದ ನಿಮ್ಮ ಶಾಖೆಗೆ ಪ್ರತಿದಿನ ಎಷ್ಟು ಜನರಿಗೆ ಊಟ ಬೇಕು ಎಂಬುದನ್ನು ನಮೂದಿಸಿ. ಅಡುಗೆ ತಯಾರಿಸಿದಾಗ ದಾಸ್ತಾನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಕಡಿತಗೊಳ್ಳುತ್ತದೆ.'
-                      : 'Specify how many people from your branch require food from the central canteen everyday. Stock will be auto-deducted when food is prepared.'}
+                      ? 'ಕೇಂದ್ರ ಕ್ಯಾಂಟೀನ್‌ನಿಂದ ನಿಮ್ಮ ಶಾಖೆಗೆ ಪ್ರತಿದಿನ ಎಷ್ಟು ಜನರಿಗೆ ಊಟ ಬೇಕು ಎಂಬುದನ್ನು ನಮೂದಿಸಿ.'
+                      : 'Specify how many people from your branch require food from the central canteen everyday.'}
                   </p>
                 </div>
 
@@ -381,7 +405,8 @@ export const BranchDashboard = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setDailyForm({ ...dailyForm, isActive: !dailyForm.isActive })}
+                    disabled={savingDaily}
+                    onClick={handleToggleActiveStatus}
                     className={`btn btn-sm ${dailyForm.isActive ? 'btn-primary' : 'btn-secondary'}`}
                     style={{ fontSize: '0.78rem' }}
                   >
@@ -604,7 +629,7 @@ export const BranchDashboard = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '1rem' }}>
                 <History size={18} color="#0369a1" />
                 <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-main)' }}>
-                  {currentLang === 'kn' ? 'ಇತ್ತೀಚಿನ ದೈನಂದಿನ ದಾಸ್ತಾನು ಕಡಿತದ ಇತಿಹಾಸ' : 'Recent Daily Food Stock Auto-Deductions'}
+                  {currentLang === 'kn' ? 'ಇತ್ತೀಚಿನ ದೈನಂದಿನ ಊಟದ ದಾಖಲೆಗಳು' : 'Recent Daily Meal Logs'}
                 </h3>
               </div>
               <div style={{ overflowX: 'auto' }}>
@@ -614,24 +639,33 @@ export const BranchDashboard = () => {
                       <th>{currentLang === 'kn' ? 'ದಿನಾಂಕ' : 'Date'}</th>
                       <th>{currentLang === 'kn' ? 'ಆಹಾರದ ಅವಧಿ' : 'Meal Session'}</th>
                       <th>{currentLang === 'kn' ? 'ಜನರ ಸಂಖ್ಯೆ' : 'People Count'}</th>
-                      <th>{currentLang === 'kn' ? 'ಕಡಿತದ ಸಮಯ' : 'Deduction Time'}</th>
+                      <th>{currentLang === 'kn' ? 'ಸಮಯ' : 'Time'}</th>
                       <th>{currentLang === 'kn' ? 'ಸ್ಥಿತಿ' : 'Status'}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {recurringOrder.dailyRecurring.deductionsHistory.slice(-10).reverse().map((h, i) => (
-                      <tr key={i}>
-                        <td style={{ fontWeight: '600' }}>{h.date}</td>
-                        <td>{currentLang === 'kn' ? t(`categories.${h.mealSession}`, h.mealSession) : h.mealSession}</td>
-                        <td>{h.peopleCount} {currentLang === 'kn' ? 'ಜನರಿಗೆ' : 'people'}</td>
-                        <td style={{ color: '#64748b' }}>{new Date(h.deductedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
-                        <td>
-                          <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '10px', fontWeight: '600', fontSize: '0.75rem' }}>
-                            {currentLang === 'kn' ? '✅ ಕಡಿತಗೊಳಿಸಲಾಗಿದೆ' : '✅ Auto-Deducted'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                    {recurringOrder.dailyRecurring.deductionsHistory.slice(-10).reverse().map((h, i) => {
+                      const isAutoDeducted = Array.isArray(h.movements) && h.movements.length > 0;
+                      return (
+                        <tr key={i}>
+                          <td style={{ fontWeight: '600' }}>{h.date}</td>
+                          <td>{currentLang === 'kn' ? t(`categories.${h.mealSession}`, h.mealSession) : h.mealSession}</td>
+                          <td>{h.peopleCount} {currentLang === 'kn' ? 'ಜನರಿಗೆ' : 'people'}</td>
+                          <td style={{ color: '#64748b' }}>{new Date(h.deductedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                          <td>
+                            {isAutoDeducted ? (
+                              <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: '10px', fontWeight: '600', fontSize: '0.75rem' }}>
+                                {currentLang === 'kn' ? '✅ ಕಡಿತಗೊಳಿಸಲಾಗಿದೆ' : '✅ Auto-Deducted'}
+                              </span>
+                            ) : (
+                              <span style={{ background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: '10px', fontWeight: '600', fontSize: '0.75rem' }}>
+                                {currentLang === 'kn' ? 'ದಾಖಲಾಗಿದೆ' : 'Logged'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -664,8 +698,8 @@ export const BranchDashboard = () => {
               </h3>
               <p style={{ margin: '4px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                 {currentLang === 'kn'
-                  ? 'ಶಾಖೆಯ ಸಮಾರಂಭಗಳು, ಶಿಬಿರಗಳು ಅಥವಾ ಸಭೆಗಳಿಗಾಗಿ ಆಹಾರದ ಬೇಡಿಕೆಯನ್ನು ಸಲ್ಲಿಸಿ. ಕ್ಯಾಂಟೀನ್ ಮುಖ್ಯಸ್ಥರು ಪರಿಶೀಲಿಸಿ ಅನುಮೋದಿಸಿದಾಗ ದಾಸ್ತಾನು ಕಡಿತವಾಗುತ್ತದೆ.'
-                  : 'Submit food requirements for branch events, camps, celebrations, or meetings. Canteen Head will review and auto-deduct stock upon approval.'}
+                  ? 'ಶಾಖೆಯ ಸಮಾರಂಭಗಳು, ಶಿಬಿರಗಳು ಅಥವಾ ಸಭೆಗಳಿಗಾಗಿ ಆಹಾರದ ಬೇಡಿಕೆಯನ್ನು ಸಲ್ಲಿಸಿ. ಕ್ಯಾಂಟೀನ್ ಮುಖ್ಯಸ್ಥರು ಪರಿಶೀಲಿಸಿ ಅನುಮೋದಿಸುತ್ತಾರೆ.'
+                  : 'Submit food requirements for branch events, camps, celebrations, or meetings. Canteen Head will review and approve your request.'}
               </p>
             </div>
             <button
@@ -675,7 +709,7 @@ export const BranchDashboard = () => {
               style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
             >
               <Plus size={16} />
-              <span>{currentLang === 'kn' ? '+ ಹೊಸ ಸಮಾರಂಭದ ಬೇಡಿಕೆ ಸಲ್ಲಿಸಿ' : '+ Request Food for Function / Event'}</span>
+              <span>{currentLang === 'kn' ? 'ಹೊಸ ಸಮಾರಂಭದ ಬೇಡಿಕೆ ಸಲ್ಲಿಸಿ' : 'Request Food for Function / Event'}</span>
             </button>
           </div>
 

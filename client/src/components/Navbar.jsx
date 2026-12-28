@@ -7,7 +7,8 @@ import { Utensils, LogIn, LogOut, ShieldCheck, UserCheck, Building2, Sun, Moon }
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 export const Navbar = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isKn = (i18n.language || 'en').startsWith('kn');
   const { user, isAuthenticated, isHead, isWorker, logout } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const location = useLocation();
@@ -82,7 +83,11 @@ export const Navbar = () => {
                   }`}
                 >
                   <Building2 size={16} />
-                  <span>{user?.branchNameKn || t('nav.branchPortal', 'Branch Portal')}</span>
+                  <span>
+                    {isKn
+                      ? user?.branchNameKn || user?.fullName || t('nav.branchPortal', 'Branch Portal')
+                      : user?.fullName || user?.branchNameKn || t('nav.branchPortal', 'Branch Portal')}
+                  </span>
                 </Link>
               )}
 

@@ -17,6 +17,12 @@ const BRANCH_INFO = {
   ashtanga_yoga: { nameEn: 'Rashtrotthana Ashtanga Yoga', nameKn: 'ರಾಷ್ಟ್ರೋತ್ಥಾನ ಅಷ್ಟಾಂಗ ಯೋಗ' },
 };
 
+const WALK_IN_INFO = {
+  main_canteen: { nameEn: 'Main Canteen / Walk-in (Non-Branch)', nameKn: 'ಮುಖ್ಯ ಕ್ಯಾಂಟೀನ್ / ನೇರ (ಶಾಖೇತರ)' },
+};
+
+const ALL_DINER_SOURCES = { ...BRANCH_INFO, ...WALK_IN_INFO };
+
 // =========================================================================
 // 1. GET /api/branch-orders/my-branch
 // Logged in branch gets its recurring order and special event history
@@ -219,6 +225,9 @@ router.get('/all', authenticate, requireRole('head'), async (req, res) => {
       recurringList.push(rec);
     }
 
+    // 1B. Fetch Walk-in / Direct Canteen diner record (separate from the 5 branch units)
+    const walkInOrder = await BranchOrder.findOne({ branchId: 'main_canteen', orderType: 'daily_recurring' });
+
     // 2. Fetch special event orders
     const specialOrders = await BranchOrder.find({ orderType: 'special_event' })
       .sort({ 'specialEvent.eventDate': 1, createdAt: -1 })
@@ -248,6 +257,7 @@ router.get('/all', authenticate, requireRole('head'), async (req, res) => {
       success: true,
       branchesInfo: BRANCH_INFO,
       recurringOrders: recurringList,
+      walkInOrder: walkInOrder || null,
       specialOrders,
       todaySummary,
     });
@@ -730,7 +740,7 @@ router.post('/log-diners', authenticate, requireRole('head'), async (req, res) =
       dinnerCount = 0,
     } = req.body;
 
-    if (!branchId || !BRANCH_INFO[branchId]) {
+    if (!branchId || !ALL_DINER_SOURCES[branchId]) {
       return res.status(400).json({
         success: false,
         message: 'A valid branchId is required.',
@@ -749,12 +759,12 @@ router.post('/log-diners', authenticate, requireRole('head'), async (req, res) =
     if (!order) {
       order = await BranchOrder.create({
         branchId,
-        branchNameEn: BRANCH_INFO[branchId].nameEn,
-        branchNameKn: BRANCH_INFO[branchId].nameKn,
+        branchNameEn: ALL_DINER_SOURCES[branchId].nameEn,
+        branchNameKn: ALL_DINER_SOURCES[branchId].nameKn,
         orderType: 'daily_recurring',
         status: 'active',
         dailyRecurring: {
-          isActive: true,
+          isActive: branchId !== 'main_canteen',
           breakfastCount: 0,
           lunchCount: 0,
           snacksCount: 0,
@@ -803,7 +813,7 @@ router.post('/log-diners', authenticate, requireRole('head'), async (req, res) =
       username: req.user.username,
       details: {
         branchId,
-        branchName: BRANCH_INFO[branchId].nameEn,
+        branchName: ALL_DINER_SOURCES[branchId].nameEn,
         date: targetDate,
         sessions,
         totalLogged,
@@ -812,7 +822,7 @@ router.post('/log-diners', authenticate, requireRole('head'), async (req, res) =
 
     res.json({
       success: true,
-      message: `Logged ${totalLogged} actual diners for ${BRANCH_INFO[branchId].nameEn} on ${targetDate}. Inventory stock was not altered.`,
+      message: `Logged ${totalLogged} actual diners for ${ALL_DINER_SOURCES[branchId].nameEn} on ${targetDate}. Inventory stock was not altered.`,
       order,
       totalLogged,
       date: targetDate,

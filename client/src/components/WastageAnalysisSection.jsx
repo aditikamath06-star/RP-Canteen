@@ -40,6 +40,33 @@ const localizeReason = (reasonStr, isKn) => {
     .join(', ');
 };
 
+const UNIT_LABELS_KN = {
+  kg: 'ಕೆ.ಜಿ',
+  g: 'ಗ್ರಾಂ',
+  l: 'ಲೀಟರ್',
+  liters: 'ಲೀಟರ್',
+  ml: 'ಮಿ.ಲೀ',
+  pieces: 'ತುಂಡುಗಳು',
+  piece: 'ತುಂಡು',
+  plates: 'ಪ್ಲೇಟ್',
+  portions: 'ಭಾಗಗಳು',
+};
+
+const formatUnitTotals = (unitTotals, fallbackQty = 0, fallbackUnit = 'kg', isKn = false) => {
+  const entries = Object.entries(unitTotals || {}).filter(([, q]) => Number(q) > 0);
+  if (entries.length === 0) {
+    const label = isKn ? (UNIT_LABELS_KN[fallbackUnit] || fallbackUnit) : fallbackUnit;
+    return `${fallbackQty} ${label}`;
+  }
+  return entries
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([u, q]) => {
+      const label = isKn ? (UNIT_LABELS_KN[u] || u) : u;
+      return `${Number(q).toLocaleString('en-IN', { maximumFractionDigits: 2 })} ${label}`;
+    })
+    .join(' + ');
+};
+
 const localizeCategory = (cat, isKn) => {
   if (!isKn || !cat) return cat;
   return CATEGORY_KN[cat] || cat;
@@ -97,7 +124,11 @@ export const WastageAnalysisSection = ({
         });
       }
       const d = map.get(key);
-      d.quantity = Number((d.quantity + (Number(rec.quantity) || 0)).toFixed(2));
+      const q = Number(rec.quantity) || 0;
+      const u = (rec.unit || 'kg').trim().toLowerCase();
+      d.quantity = Number((d.quantity + q).toFixed(2));
+      if (!d.unitTotals) d.unitTotals = {};
+      d.unitTotals[u] = Number(((d.unitTotals[u] || 0) + q).toFixed(2));
       d.occurrences += 1;
       if (rec.reason) d.reasons.add(rec.reason);
       if (!d.branchMap[rec.branchId]) {
@@ -106,10 +137,12 @@ export const WastageAnalysisSection = ({
           branchNameEn: rec.branchNameEn,
           branchNameKn: rec.branchNameKn,
           quantity: 0,
-          unit: rec.unit || 'kg',
+          unitTotals: {},
+          unit: u,
         };
       }
-      d.branchMap[rec.branchId].quantity = Number((d.branchMap[rec.branchId].quantity + (Number(rec.quantity) || 0)).toFixed(2));
+      d.branchMap[rec.branchId].quantity = Number((d.branchMap[rec.branchId].quantity + q).toFixed(2));
+      d.branchMap[rec.branchId].unitTotals[u] = Number(((d.branchMap[rec.branchId].unitTotals[u] || 0) + q).toFixed(2));
     });
     return Array.from(map.values())
       .map((d) => ({
@@ -121,7 +154,7 @@ export const WastageAnalysisSection = ({
       .sort((a, b) => b.quantity - a.quantity);
   }, [wastagePillar.topWastedDishes, filteredAudit, selectedBranchId, categoryFilter, search]);
 
-  // Re-aggregate reasons respecting selected branch filter
+  // Re-aggregate reasons respecting selected branch filter (preserving exact units!)
   const reasonRows = useMemo(() => {
     if (selectedBranchId === 'all') return wastagePillar.wastageByReason || [];
     const map = {};
@@ -129,14 +162,18 @@ export const WastageAnalysisSection = ({
     filteredAudit.forEach((rec) => {
       const r = rec.reason || 'Surplus / Excess Preparation';
       const q = Number(rec.quantity) || 0;
-      map[r] = (map[r] || 0) + q;
+      const u = (rec.unit || 'kg').trim().toLowerCase();
+      if (!map[r]) map[r] = { total: 0, unitTotals: {} };
+      map[r].total = Number((map[r].total + q).toFixed(2));
+      map[r].unitTotals[u] = Number(((map[r].unitTotals[u] || 0) + q).toFixed(2));
       localTotal += q;
     });
     return Object.entries(map)
-      .map(([reason, qty]) => ({
+      .map(([reason, obj]) => ({
         reason,
-        quantity: Number(qty.toFixed(2)),
-        sharePercent: localTotal > 0 ? Number(((qty / localTotal) * 100).toFixed(1)) : 0,
+        quantity: Number(obj.total.toFixed(2)),
+        unitTotals: obj.unitTotals,
+        sharePercent: localTotal > 0 ? Number(((obj.total / localTotal) * 100).toFixed(1)) : 0,
       }))
       .sort((a, b) => b.quantity - a.quantity);
   }, [wastagePillar.wastageByReason, filteredAudit, selectedBranchId]);
@@ -193,8 +230,8 @@ export const WastageAnalysisSection = ({
             <div style={{ fontSize: '0.74rem', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
               {currentLang === 'kn' ? 'ಒಟ್ಟು ಆಹಾರ ವ್ಯರ್ಥ' : 'Total Wastage'}
             </div>
-            <div style={{ fontSize: '1.55rem', fontWeight: '800', color: 'var(--status-outofstock)', marginTop: '4px' }}>
-              {totalWaste.toLocaleString('en-IN')} <span style={{ fontSize: '0.85rem', fontWeight: '600' }}>kg</span>
+            <div style={{ fontSize: '1.25rem', fontWeight: '800', color: 'var(--status-outofstock)', marginTop: '6px', lineHeight: 1.3 }}>
+              {formatUnitTotals(wastagePillar.totalWastageByUnit, totalWaste, 'kg', currentLang === 'kn')}
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
               {auditRecords.length} {currentLang === 'kn' ? 'ದಾಖಲೆಗಳು' : 'logged entries'}
@@ -209,7 +246,7 @@ export const WastageAnalysisSection = ({
               {topBranch ? (currentLang === 'kn' ? topBranch.branchNameKn : topBranch.branchNameEn) : '—'}
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--status-outofstock)', fontWeight: '600', marginTop: '2px' }}>
-              {topBranch ? `${topBranch.totalQuantity} kg (${topBranch.sharePercent}% share)` : '—'}
+              {topBranch ? `${formatUnitTotals(topBranch.unitTotals, topBranch.totalQuantity, 'kg', currentLang === 'kn')} (${topBranch.sharePercent}% share)` : '—'}
             </div>
           </div>
 
@@ -221,7 +258,7 @@ export const WastageAnalysisSection = ({
               {topDish ? (currentLang === 'kn' && topDish.dishNameKn ? topDish.dishNameKn : topDish.dishName) : '—'}
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--status-outofstock)', fontWeight: '600', marginTop: '2px' }}>
-              {topDish ? `${topDish.quantity} ${topDish.unit} (${topDish.sharePercent}%)` : '—'}
+              {topDish ? `${formatUnitTotals(topDish.unitTotals, topDish.quantity, topDish.unit, currentLang === 'kn')} (${topDish.sharePercent}%)` : '—'}
             </div>
           </div>
 
@@ -233,7 +270,7 @@ export const WastageAnalysisSection = ({
               {topReason ? localizeReason(topReason.reason, currentLang === 'kn') : '—'}
             </div>
             <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: '600', marginTop: '2px' }}>
-              {topReason ? `${topReason.quantity} kg (${topReason.sharePercent}%)` : '—'}
+              {topReason ? `${formatUnitTotals(topReason.unitTotals, topReason.quantity, 'kg', currentLang === 'kn')} (${topReason.sharePercent}%)` : '—'}
             </div>
           </div>
         </div>
@@ -297,7 +334,7 @@ export const WastageAnalysisSection = ({
                       {currentLang === 'kn' ? b.branchNameKn : b.branchNameEn}
                     </strong>
                     <span style={{ whiteSpace: 'nowrap', fontWeight: '700', color: b.totalQuantity > 0 ? 'var(--status-outofstock)' : 'var(--text-muted)' }}>
-                      {b.totalQuantity} kg <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: '600' }}>({b.sharePercent}%)</span>
+                      {formatUnitTotals(b.unitTotals, b.totalQuantity, 'kg', currentLang === 'kn')} <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: '600' }}>({b.sharePercent}%)</span>
                     </span>
                   </div>
                   <div style={{ marginTop: '5px', height: '7px', background: 'var(--bg-surface)', borderRadius: '99px', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
@@ -306,7 +343,7 @@ export const WastageAnalysisSection = ({
                   {b.topDish && (
                     <div style={{ marginTop: '4px', fontSize: '0.71rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                       <span>
-                        {currentLang === 'kn' ? 'ಪ್ರಮುಖ ಖಾದ್ಯ:' : 'Top dish:'} <strong>{b.topDish.name}</strong> ({b.topDish.quantity} kg)
+                        {currentLang === 'kn' ? 'ಪ್ರಮುಖ ಖಾದ್ಯ:' : 'Top dish:'} <strong>{b.topDish.name}</strong> ({formatUnitTotals(b.topDish.unitTotals, b.topDish.quantity, 'kg', currentLang === 'kn')})
                       </span>
                       <span>{b.entriesCount} {currentLang === 'kn' ? 'ದಾಖಲೆಗಳು' : (b.entriesCount === 1 ? 'log' : 'logs')}</span>
                     </div>
@@ -358,7 +395,7 @@ export const WastageAnalysisSection = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.83rem', fontWeight: '600', gap: '8px' }}>
                     <span style={{ color: 'var(--text-main)' }}>{localizeReason(r.reason, currentLang === 'kn')}</span>
                     <span style={{ color: 'var(--status-outofstock)', whiteSpace: 'nowrap' }}>
-                      {r.quantity} kg <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>({r.sharePercent}%)</span>
+                      {formatUnitTotals(r.unitTotals, r.quantity, 'kg', currentLang === 'kn')} <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>({r.sharePercent}%)</span>
                     </span>
                   </div>
                   <div style={{ marginTop: '5px', height: '5px', background: 'var(--bg-surface)', borderRadius: '99px', overflow: 'hidden' }}>
@@ -414,7 +451,7 @@ export const WastageAnalysisSection = ({
               <option value="all">{currentLang === 'kn' ? 'ಎಲ್ಲಾ ಶಾಖೆಗಳು' : 'All Branches'}</option>
               {branchData.map((b) => (
                 <option key={b.branchId} value={b.branchId}>
-                  {currentLang === 'kn' ? b.branchNameKn : b.branchNameEn} ({b.totalQuantity} kg)
+                  {currentLang === 'kn' ? b.branchNameKn : b.branchNameEn} ({formatUnitTotals(b.unitTotals, b.totalQuantity, 'kg', currentLang === 'kn')})
                 </option>
               ))}
             </select>
@@ -466,7 +503,7 @@ export const WastageAnalysisSection = ({
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap', minWidth: '125px' }}>
                       <div style={{ fontWeight: '800', color: 'var(--status-outofstock)' }}>
-                        {dish.quantity} {dish.unit}
+                        {formatUnitTotals(dish.unitTotals, dish.quantity, dish.unit, currentLang === 'kn')}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '5px', marginTop: '3px' }}>
                         <div style={{ width: '54px', height: '5px', background: 'var(--bg-subtle)', borderRadius: '99px', overflow: 'hidden' }}>
@@ -493,7 +530,7 @@ export const WastageAnalysisSection = ({
                               border: `1px solid ${BRANCH_COLORS[bb.branchId] || 'var(--border-color)'}`,
                             }}
                           >
-                            {currentLang === 'kn' ? bb.branchNameKn : bb.branchNameEn}: <strong>{bb.quantity}</strong>
+                            {currentLang === 'kn' ? bb.branchNameKn : bb.branchNameEn}: <strong>{formatUnitTotals(bb.unitTotals, bb.quantity, bb.unit, currentLang === 'kn')}</strong>
                           </span>
                         ))}
                       </div>
